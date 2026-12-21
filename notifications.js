@@ -185,6 +185,57 @@
     `;
   }
 
+  function detectPageSource() {
+    const p = (window.location.pathname || "").toLowerCase();
+    if (p.includes("about")) return "Website - About Page";
+    if (p.includes("healthcare")) return "Website - Healthcare";
+    if (p.includes("retail")) return "Website - Retail POS";
+    if (p.includes("realestate")) return "Website - Real Estate";
+    if (p.includes("fitness")) return "Website - Gym & Salon";
+    if (p.includes("restaurants")) return "Website - Restaurants";
+    if (p.includes("education")) return "Website - Education";
+    if (p.includes("logistics")) return "Website - Logistics";
+    if (p.includes("manufacturing")) return "Website - Manufacturing";
+    return "Website - Home";
+  }
+
+  async function saveLeadToAdmin(data) {
+    const nowIso = new Date().toISOString();
+    const leadRecord = {
+      id: `LD-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name: data.name || "Unknown",
+      company: data.company || "Not specified",
+      phone: data.phone || "",
+      email: data.email || "",
+      service: data.service || "Custom Software",
+      message: data.message || "",
+      source: detectPageSource(),
+      status: "New",
+      notes: "",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    try {
+      const existing = JSON.parse(localStorage.getItem("aetherovate_leads_v1") || "[]");
+      const list = Array.isArray(existing) ? existing : [];
+      list.unshift(leadRecord);
+      localStorage.setItem("aetherovate_leads_v1", JSON.stringify(list.slice(0, 500)));
+    } catch (err) {}
+
+    if (window.location.protocol !== "file:") {
+      try {
+        await fetch("/api/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(leadRecord)
+        });
+      } catch (err) {}
+    }
+
+    return leadRecord;
+  }
+
   async function submitLead({ form, alertBox, submitBtn, data, openWhatsapp = true }) {
     const links = buildLinks(data);
 
@@ -203,7 +254,8 @@
       const [emailState, pushState] = await Promise.all([
         sendEmail(data),
         sendNtfyPush(data),
-        sendCallMeBotWhatsapp(links.whatsappText)
+        sendCallMeBotWhatsapp(links.whatsappText),
+        saveLeadToAdmin(data)
       ]);
       renderStatus(alertBox, emailState, pushState, data, links, openWhatsapp);
       if (emailState.ok && form) form.reset();

@@ -2,5 +2,28 @@
   "framework": null,
   "installCommand": "true",
   "buildCommand": "",
-  "outputDirectory": "."
+  "outputDirectory": ".",
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/admin_add", "destination": "/admin_add/index.html" },
+    { "source": "/admin_add/", "destination": "/admin_add/index.html" },
+    { "source": "/admin_address", "destination": "/admin_add/index.html" },
+    { "source": "/admin_address/", "destination": "/admin_add/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/admin_add/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
+        { "key": "Cache-Control", "value": "no-store, max-age=0" }
+      ]
+    },
+    {
+      "source": "/admin_add",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
+        { "key": "Cache-Control", "value": "no-store, max-age=0" }
+      ]
+    }
+  ]
 }
