@@ -24,14 +24,8 @@ if exist "%SOURCE_VIDEO%" (
 if not exist "%~dp0assets" mkdir "%~dp0assets"
 set "IMG_KONTRACTOR=C:\Users\dell\.gemini\antigravity\brain\dc79335b-2f79-4dfe-b27c-db1217737066\.user_uploaded\media_1794464580811_bc404f94.jpg"
 set "IMG_SOLAR=C:\Users\dell\.gemini\antigravity\brain\dc79335b-2f79-4dfe-b27c-db1217737066\.user_uploaded\media_1794464580808_eb3fec4c.jpg"
-set "IMG_CEO=C:\Users\dell\.gemini\antigravity\brain\dc79335b-2f79-4dfe-b27c-db1217737066\.user_uploaded\media_1794466332659_0dd7bebb.jpg"
-set "IMG_FOUNDER=C:\Users\dell\.gemini\antigravity\brain\dc79335b-2f79-4dfe-b27c-db1217737066\.user_uploaded\media_1794466427358_f07077ac.webp"
-set "IMG_LOGO=C:\Users\dell\.gemini\antigravity\brain\dc79335b-2f79-4dfe-b27c-db1217737066\.user_uploaded\media_1794466602508_d3a7b56e.jpg"
 if exist "%IMG_KONTRACTOR%" if not exist "%~dp0assets\project-kontractor.jpg" copy /y "%IMG_KONTRACTOR%" "%~dp0assets\project-kontractor.jpg" >nul
 if exist "%IMG_SOLAR%" if not exist "%~dp0assets\project-solarscience.jpg" copy /y "%IMG_SOLAR%" "%~dp0assets\project-solarscience.jpg" >nul
-if exist "%IMG_CEO%" if not exist "%~dp0assets\ceo-shivam.jpg" copy /y "%IMG_CEO%" "%~dp0assets\ceo-shivam.jpg" >nul
-if exist "%IMG_FOUNDER%" if not exist "%~dp0assets\founder-ajit.webp" copy /y "%IMG_FOUNDER%" "%~dp0assets\founder-ajit.webp" >nul
-if exist "%IMG_LOGO%" if not exist "%~dp0assets\aetherovate-logo.jpg" copy /y "%IMG_LOGO%" "%~dp0assets\aetherovate-logo.jpg" >nul
 
 echo [INFO] Starting Aetherovate Website in your default browser...
 echo.
