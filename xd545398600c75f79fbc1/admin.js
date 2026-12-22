@@ -1,5 +1,5 @@
 // Aetherovate Executive Admin Console
-// Protected 2-Step Email OTP Auth + Leads/Clients/Finance/Projects/Members/Admins/Audit/PDF
+// Instant Auth + Live Multi-Device Cloud Sync + PDF Exports
 
 (() => {
   "use strict";
@@ -100,11 +100,54 @@
     }
   }
 
-  function writeJson(key, value) {
+  const KEY_TO_COLLECTION = {
+    [KEYS.leads]: "leads",
+    [KEYS.clients]: "clients",
+    [KEYS.finance]: "finance",
+    [KEYS.projects]: "projects",
+    [KEYS.members]: "members",
+    [KEYS.settings]: "settings"
+  };
+
+  function writeJson(key, value, skipCloud = false) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
     } catch (err) {
       toast("Storage limit reached. Consider exporting a JSON backup.", "warn");
+    }
+    const collection = KEY_TO_COLLECTION[key];
+    if (!skipCloud && collection && state.session && state.session.sessionToken && window.location.protocol !== "file:") {
+      pushCollectionToCloud(collection, value);
+    }
+  }
+
+  async function pushCollectionToCloud(collection, data) {
+    try {
+      const res = await fetch("/api/store", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${state.session.sessionToken}`
+        },
+        body: JSON.stringify({ collection, data })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (json && json.ok) {
+        state.leadsStorage = json.storage || state.leadsStorage;
+        updateCloudSyncPill();
+      }
+    } catch {}
+  }
+
+  function updateCloudSyncPill() {
+    const pill = $("cloud-sync-pill");
+    if (!pill) return;
+    if (state.leadsStorage === "cloud_kv") {
+      pill.className = "hidden sm:inline-flex badge bg-emerald-50 text-emerald-800 border border-emerald-200";
+      pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span><span>Cloud Live</span>`;
+    } else {
+      pill.className = "hidden sm:inline-flex badge bg-amber-50 text-amber-800 border border-amber-200";
+      pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>Connect Cloud DB</span>`;
     }
   }
 
@@ -159,10 +202,42 @@
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+    // Cloud-sync resumes up to 1.5MB so every admin on any device can download them
+    if (state.session && state.session.sessionToken && window.location.protocol !== "file:") {
+      if (file.size <= 1.5 * 1024 * 1024) {
+        try {
+          await fetch("/api/store", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${state.session.sessionToken}`
+            },
+            body: JSON.stringify({ action: "upload_resume", memberId, record })
+          });
+        } catch {}
+      } else {
+        toast("Resume saved locally (over 1.5MB cloud limit).", "warn");
+      }
+    }
     return { name: record.name, size: record.size, type: record.type, uploadedAt: record.uploadedAt };
   }
 
   async function getResumeFile(memberId) {
+    // Try cloud first so mobile devices can download laptop-uploaded resumes
+    if (state.session && state.session.sessionToken && window.location.protocol !== "file:") {
+      try {
+        const res = await fetch("/api/store", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${state.session.sessionToken}`
+          },
+          body: JSON.stringify({ action: "get_resume", memberId })
+        });
+        const json = await res.json().catch(() => ({}));
+        if (json && json.ok && json.record) return json.record;
+      } catch {}
+    }
     try {
       const db = await openResumeDb();
       return await new Promise((resolve, reject) => {
@@ -177,6 +252,18 @@
   }
 
   async function deleteResumeFile(memberId) {
+    if (state.session && state.session.sessionToken && window.location.protocol !== "file:") {
+      try {
+        await fetch("/api/store", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${state.session.sessionToken}`
+          },
+          body: JSON.stringify({ action: "delete_resume", memberId })
+        });
+      } catch {}
+    }
     try {
       const db = await openResumeDb();
       await new Promise((resolve) => {
@@ -232,7 +319,17 @@
     };
     state.audit.unshift(entry);
     if (state.audit.length > 1000) state.audit = state.audit.slice(0, 1000);
-    writeJson(KEYS.audit, state.audit);
+    writeJson(KEYS.audit, state.audit, true);
+    if (state.session && state.session.sessionToken && window.location.protocol !== "file:") {
+      fetch("/api/store", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${state.session.sessionToken}`
+        },
+        body: JSON.stringify({ action: "append_audit", entry })
+      }).catch(() => {});
+    }
   }
 
   function hasPermission(sectionId) {
@@ -290,218 +387,60 @@
     return null;
   }
 
-  function generateSecureOtp() {
-    const arr = new Uint32Array(1);
-    crypto.getRandomValues(arr);
-    return String(100000 + (arr[0] % 900000));
-  }
-
-  async function sendBrowserFormSubmitOtp(adminObj) {
-    const otp = generateSecureOtp();
-    const exp = Date.now() + 10 * 60 * 1000;
-    const otpHash = await sha256(`${SALT}:${adminObj.email}:${otp}:${exp}`);
-
-    const textBody = [
-      `Hello ${adminObj.name},`,
-      "",
-      "Your one-time verification code to access the Aetherovate Console is:",
-      "",
-      `    ${otp}`,
-      "",
-      "This code expires in 10 minutes. Do not share it with anyone.",
-      "— Aetherovate Security Desk"
-    ].join("\n");
-
-    const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(adminObj.email)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        name: "Aetherovate Security",
-        verification_code: otp,
-        expires_in: "10 minutes",
-        message: textBody,
-        _subject: `Aetherovate Admin Verification Code: ${otp}`,
-        _template: "table",
-        _captcha: "false"
-      })
-    });
-
-    const data = await r.json().catch(() => ({}));
-    const rawMsg = String(data.message || "");
-    if (r.ok && (data.success === true || data.success === "true")) {
-      return { ok: true, mode: "browser_hash", otpHash, expiresAt: exp, attempts: 0 };
-    }
-    if (rawMsg.toLowerCase().includes("activat") || rawMsg.toLowerCase().includes("confirm")) {
-      return {
-        ok: false,
-        reason: "needs_activation",
-        message: "A one-time FormSubmit activation link has been sent to your email address. Open your Inbox (and Spam folder), click Activate Form once, then click Send Code again."
-      };
-    }
-    return {
-      ok: false,
-      reason: "formsubmit_failed",
-      message: rawMsg || "Email delivery failed. Please check your internet connection or add RESEND_API_KEY in Vercel."
-    };
-  }
-
-  function showStep2Form() {
-    $("login-step1-form").classList.add("hidden");
-    $("login-step2-form").classList.remove("hidden");
-    $("otp-code-input").value = "";
-    $("otp-code-input").focus();
-    showAuthMsg("info", "A 6-digit verification code has been sent to your email address. Check Inbox and Spam.");
-  }
-
-  async function requestEmailOtp(adminObj) {
+  async function performInstantLogin(emailRaw, passRaw) {
+    const email = emailRaw.trim().toLowerCase();
     const btn = $("login-step1-btn");
     btn.disabled = true;
-    btn.innerHTML = `<span>Sending Verification Code...</span>`;
+    btn.innerHTML = `<span>Signing In...</span>`;
     showAuthMsg("", "");
 
     try {
-      const res = await fetch("/api/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: adminObj.email, name: adminObj.name })
-      });
-      const data = await res.json().catch(() => ({}));
-
-      if (data && data.ok && data.token) {
-        state.pendingAuth = { mode: "server", admin: adminObj, token: data.token, expiresAt: data.expiresAt };
-        showStep2Form();
-        return;
-      }
-
-      if (data && data.reason === "needs_activation") {
-        showAuthMsg("info", data.message);
-        return;
-      }
-
-      // If Vercel serverless IP was blocked or no Resend key configured, dispatch directly from real browser IP
-      if (!data || data.reason === "use_browser_formsubmit" || data.reason === "formsubmit_error") {
-        const fallback = await sendBrowserFormSubmitOtp(adminObj);
-        if (fallback.ok) {
-          state.pendingAuth = {
-            mode: "browser_hash",
-            admin: adminObj,
-            otpHash: fallback.otpHash,
-            expiresAt: fallback.expiresAt,
-            attempts: 0
+      // Primary: Server-side instant login (validates Owner + Cloud Sub-Admins across ALL devices)
+      if (window.location.protocol !== "file:") {
+        const res = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password: passRaw })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok && data.sessionToken && data.admin) {
+          const sessionObj = {
+            ...data.admin,
+            sessionToken: data.sessionToken,
+            loggedInAt: nowIso(),
+            exp: Date.now() + 24 * 60 * 60 * 1000
           };
-          showStep2Form();
+          state.session = sessionObj;
+          sessionStorage.setItem(KEYS.session, JSON.stringify(sessionObj));
+          logAudit("AUTH", "LOGIN", `Signed in (${sessionObj.role})`);
+          enterConsole();
           return;
         }
-        showAuthMsg(fallback.reason === "needs_activation" ? "info" : "error", fallback.message);
+        showAuthMsg("error", data.message || "Invalid email address or password.");
         return;
       }
 
-      showAuthMsg("error", data.message || "Unable to send email verification code right now.");
-    } catch (err) {
-      // Fallback to direct browser FormSubmit if API route is unavailable
-      try {
-        const fallback = await sendBrowserFormSubmitOtp(adminObj);
-        if (fallback.ok) {
-          state.pendingAuth = {
-            mode: "browser_hash",
-            admin: adminObj,
-            otpHash: fallback.otpHash,
-            expiresAt: fallback.expiresAt,
-            attempts: 0
-          };
-          showStep2Form();
-          return;
-        }
-        showAuthMsg(fallback.reason === "needs_activation" ? "info" : "error", fallback.message);
-      } catch {
-        showAuthMsg("error", "Verification server unreachable. Please check your internet connection.");
-      }
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="shield-check" class="w-4 h-4"></i><span>Verify &amp; Send Email Code</span>`;
-      if (window.lucide) lucide.createIcons();
-    }
-  }
-
-  async function handleOtpVerify(codeRaw) {
-    const code = codeRaw.replace(/\D/g, "");
-    if (!state.pendingAuth || code.length !== 6) {
-      return showAuthMsg("error", "Enter the 6-digit verification code from your email.");
-    }
-    const btn = $("login-step2-btn");
-    btn.disabled = true;
-    btn.innerHTML = `<span>Verifying Code...</span>`;
-    showAuthMsg("", "");
-
-    try {
-      // Mode 1: Direct browser-dispatched FormSubmit OTP (SHA-256 verified, 5-attempt lockout, 10m expiry)
-      if (state.pendingAuth.mode === "browser_hash") {
-        if (Date.now() > state.pendingAuth.expiresAt) {
-          state.pendingAuth = null;
-          $("login-step2-form").classList.add("hidden");
-          $("login-step1-form").classList.remove("hidden");
-          return showAuthMsg("error", "Verification code expired. Please request a new code.");
-        }
-        state.pendingAuth.attempts = (state.pendingAuth.attempts || 0) + 1;
-        if (state.pendingAuth.attempts > 5) {
-          state.pendingAuth = null;
-          $("login-step2-form").classList.add("hidden");
-          $("login-step1-form").classList.remove("hidden");
-          return showAuthMsg("error", "Too many wrong attempts. Please sign in again.");
-        }
-        const candidateHash = await sha256(`${SALT}:${state.pendingAuth.admin.email}:${code}:${state.pendingAuth.expiresAt}`);
-        if (candidateHash !== state.pendingAuth.otpHash) {
-          return showAuthMsg("error", "Incorrect verification code. Please check your email and try again.");
-        }
-        const sessionObj = {
-          ...state.pendingAuth.admin,
-          sessionToken: `LOCAL-${Date.now()}`,
-          authMode: "browser_otp",
-          loggedInAt: nowIso(),
-          exp: Date.now() + 12 * 60 * 60 * 1000
-        };
-        state.session = sessionObj;
-        state.pendingAuth = null;
-        sessionStorage.setItem(KEYS.session, JSON.stringify(sessionObj));
-        logAudit("AUTH", "LOGIN", `Signed in with 2-step email verification (${sessionObj.role})`);
-        enterConsole();
+      // Offline local file:// fallback
+      const adminObj = await matchAdminCredentials(email, passRaw);
+      if (!adminObj) {
+        showAuthMsg("error", "Invalid email address or password.");
         return;
       }
-
-      // Mode 2: Full server-side HMAC OTP verification (Resend / FormSubmit server)
-      const res = await fetch("/api/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: state.pendingAuth.admin.email,
-          code,
-          token: state.pendingAuth.token
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-
-      if (res.ok && data.ok && data.sessionToken) {
-        const sessionObj = {
-          ...state.pendingAuth.admin,
-          sessionToken: data.sessionToken,
-          authMode: "server_otp",
-          loggedInAt: nowIso(),
-          exp: Date.now() + 12 * 60 * 60 * 1000
-        };
-        state.session = sessionObj;
-        state.pendingAuth = null;
-        sessionStorage.setItem(KEYS.session, JSON.stringify(sessionObj));
-        logAudit("AUTH", "LOGIN", `Signed in with 2-step email verification (${sessionObj.role})`);
-        enterConsole();
-        return;
-      }
-
-      showAuthMsg("error", data.message || "Incorrect or expired verification code.");
+      const sessionObj = {
+        ...adminObj,
+        sessionToken: `LOCAL-${Date.now()}`,
+        loggedInAt: nowIso(),
+        exp: Date.now() + 24 * 60 * 60 * 1000
+      };
+      state.session = sessionObj;
+      sessionStorage.setItem(KEYS.session, JSON.stringify(sessionObj));
+      logAudit("AUTH", "LOGIN", `Signed in (${sessionObj.role})`);
+      enterConsole();
     } catch {
-      showAuthMsg("error", "Could not verify code. Please try again.");
+      showAuthMsg("error", "Unable to connect. Please check your internet connection and retry.");
     } finally {
       btn.disabled = false;
-      btn.innerHTML = `<i data-lucide="lock-open" class="w-4 h-4"></i><span>Verify Code &amp; Sign In</span>`;
+      btn.innerHTML = `<i data-lucide="lock-open" class="w-4 h-4"></i><span>Sign In Instantly</span>`;
       if (window.lucide) lucide.createIcons();
     }
   }
@@ -542,52 +481,116 @@
     syncLeadsFromServer(true);
     loadLogoForPdf();
     if (window.lucide) lucide.createIcons();
+
+    // Auto-sync live data every 15s and whenever tab regains focus
+    if (!window._aethSyncInterval) {
+      window._aethSyncInterval = setInterval(() => {
+        if (state.session && !document.hidden) syncLeadsFromServer(true);
+      }, 15000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && state.session) syncLeadsFromServer(true);
+      });
+    }
   }
 
   // =========================================================
-  // SERVER LEADS SYNC (Main Website -> Admin Panel)
+  // FULL MULTI-DEVICE CLOUD SYNC (All Modules & All Admins)
   // =========================================================
   async function syncLeadsFromServer(silent = false) {
-    const localLeads = readJson(KEYS.leads, []);
-    state.leads = Array.isArray(localLeads) ? localLeads : [];
-
-    if (!state.session || window.location.protocol === "file:" || state.session.authMode === "browser_otp") {
+    if (!state.session || window.location.protocol === "file:" || String(state.session.sessionToken || "").startsWith("LOCAL-")) {
       state.leadsStorage = "local";
+      updateCloudSyncPill();
       updateLeadsBadge();
-      renderLeads();
-      renderDashboard();
-      if (!silent) toast(`Loaded ${state.leads.length} leads from browser storage.`);
+      renderCurrentSection();
       return;
     }
 
     try {
-      const res = await fetch("/api/leads", {
+      const res = await fetch("/api/store", {
         headers: { Authorization: `Bearer ${state.session.sessionToken}` }
       });
-      if (!res.ok) throw new Error("fetch_failed");
-      const data = await res.json();
-      if (data && data.ok && Array.isArray(data.leads)) {
-        const mergedMap = new Map();
-        [...data.leads, ...state.leads].forEach((lead) => {
-          if (!lead || !lead.id) return;
-          const prev = mergedMap.get(lead.id);
-          if (!prev || (lead.updatedAt || "") >= (prev.updatedAt || "")) {
-            mergedMap.set(lead.id, lead);
-          }
-        });
-        state.leads = Array.from(mergedMap.values()).sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-        state.leadsStorage = data.storage || "ephemeral_tmp";
-        writeJson(KEYS.leads, state.leads);
-        if (!silent) toast(`Leads synced (${state.leads.length} total).`);
+      if (!res.ok) throw new Error("sync_failed");
+      const json = await res.json();
+      if (!json || !json.ok || !json.data) throw new Error("bad_payload");
+
+      const d = json.data;
+      state.leadsStorage = json.storage || "ephemeral_tmp";
+      updateCloudSyncPill();
+
+      // Auto-migrate existing laptop local data if Cloud DB is completely empty on first connect
+      const cloudTotal =
+        (d.leads?.length || 0) + (d.clients?.length || 0) + (d.finance?.length || 0) +
+        (d.projects?.length || 0) + (d.members?.length || 0);
+      const localTotal =
+        state.leads.length + state.clients.length + state.finance.length +
+        state.projects.length + state.members.length;
+
+      if (cloudTotal === 0 && localTotal > 0 && state.leadsStorage === "cloud_kv") {
+        await pushAllLocalToCloud(true);
+        if (!silent) toast("Synced existing device data to Cloud!");
+      } else {
+        // Pull authoritative live cloud state across all collections
+        state.leads = Array.isArray(d.leads) ? d.leads : [];
+        state.clients = Array.isArray(d.clients) ? d.clients : [];
+        state.finance = Array.isArray(d.finance) ? d.finance : [];
+        state.projects = Array.isArray(d.projects) ? d.projects : [];
+        state.members = Array.isArray(d.members) ? d.members : [];
+        state.admins = Array.isArray(d.admins) && d.admins.length ? d.admins : state.admins;
+        state.audit = Array.isArray(d.audit) ? d.audit : [];
+        state.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
+
+        writeJson(KEYS.leads, state.leads, true);
+        writeJson(KEYS.clients, state.clients, true);
+        writeJson(KEYS.finance, state.finance, true);
+        writeJson(KEYS.projects, state.projects, true);
+        writeJson(KEYS.members, state.members, true);
+        writeJson(KEYS.admins, state.admins, true);
+        writeJson(KEYS.audit, state.audit, true);
+        writeJson(KEYS.settings, state.settings, true);
+        if (!silent) toast(state.leadsStorage === "cloud_kv" ? "All devices synced live from Cloud!" : "Synced from temporary cache (connect Upstash Redis in Vercel for permanent sync).");
       }
     } catch {
       state.leadsStorage = "local";
-      if (!silent) toast("Using local browser leads cache.", "warn");
+      updateCloudSyncPill();
+      if (!silent) toast("Cloud sync unavailable — showing cached data.", "warn");
     }
 
     updateLeadsBadge();
-    renderLeads();
-    renderDashboard();
+    renderCurrentSection();
+  }
+
+  async function pushAllLocalToCloud(silent = false) {
+    if (!state.session || window.location.protocol === "file:") return;
+    try {
+      const res = await fetch("/api/store", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${state.session.sessionToken}`
+        },
+        body: JSON.stringify({
+          action: "bulk_migrate",
+          data: {
+            leads: state.leads,
+            clients: state.clients,
+            finance: state.finance,
+            projects: state.projects,
+            members: state.members,
+            audit: state.audit,
+            settings: state.settings
+          }
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (json && json.ok) {
+        state.leadsStorage = json.storage || state.leadsStorage;
+        updateCloudSyncPill();
+        if (!silent) toast("All data pushed to Cloud! Now open on any mobile.");
+        renderSettings();
+      }
+    } catch {
+      if (!silent) toast("Failed to push data to Cloud.", "err");
+    }
   }
 
   function updateLeadsBadge() {
@@ -1582,7 +1585,7 @@
             : `<button class="btn-danger" data-adm-del="${esc(a.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remove</button>`}
         </div>
         <div class="text-xs text-slate-600 space-y-1">
-          <div><strong>2-Step Verification:</strong> Mandatory Email OTP enabled</div>
+          <div><strong>Login Mode:</strong> Instant Email &amp; Password (Multi-Device)</div>
           <div><strong>Email Hash / Ref:</strong> <span class="font-mono text-[10.5px]">${esc(a.emailLabel || a.emailHash.slice(0, 14) + "…")}</span></div>
           <div><strong>Added:</strong> ${formatIST(a.createdAt)}</div>
         </div>
@@ -1594,7 +1597,7 @@
     }).join("");
 
     document.querySelectorAll("[data-adm-del]").forEach((b) => {
-      b.onclick = () => {
+      b.onclick = async () => {
         const id = b.dataset.admDel;
         const target = state.admins.find((x) => x.id === id);
         if (!target) return;
@@ -1603,11 +1606,28 @@
           return;
         }
         if (!confirm(`Delete admin "${target.name}" (${target.role})?`)) return;
-        state.admins = state.admins.filter((x) => x.id !== id);
-        writeJson(KEYS.admins, state.admins);
+        try {
+          const res = await fetch("/api/store", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${state.session.sessionToken}`
+            },
+            body: JSON.stringify({ action: "delete_admin", id })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json.ok && Array.isArray(json.admins)) {
+            state.admins = json.admins;
+          } else {
+            state.admins = state.admins.filter((x) => x.id !== id);
+          }
+        } catch {
+          state.admins = state.admins.filter((x) => x.id !== id);
+        }
+        writeJson(KEYS.admins, state.admins, true);
         logAudit("ADMINS", "DELETE", `Removed admin "${target.name}" (${target.role})`);
         renderCurrentSection();
-        toast("Admin account removed.");
+        toast("Admin account removed across all devices.");
       };
     });
     if (window.lucide) lucide.createIcons();
@@ -1618,7 +1638,7 @@
       <form id="modal-adm-form" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="block text-xs font-bold mb-1">Full Name *</label><input name="name" required class="input-admin" placeholder="Enter full name"></div>
-          <div><label class="block text-xs font-bold mb-1">Email Address (OTP Target) *</label><input name="email" type="email" required class="input-admin" placeholder="Enter email address"></div>
+          <div><label class="block text-xs font-bold mb-1">Email Address *</label><input name="email" type="email" required class="input-admin" placeholder="Enter email address"></div>
           <div><label class="block text-xs font-bold mb-1">Password *</label><input name="password" type="password" required minlength="6" class="input-admin" placeholder="Enter password" autocomplete="new-password"></div>
           <div><label class="block text-xs font-bold mb-1">Select Preset Role</label>
             <select name="presetRole" id="adm-preset-role" class="input-admin">
@@ -1664,29 +1684,44 @@
         const role = customRole || (presetRole === "Custom" ? "Admin" : presetRole);
         const permissions = fd.getAll("perm");
 
-        const emailHash = await sha256(`${SALT}:${email}`);
-        if (state.admins.some((a) => a.emailHash === emailHash)) {
-          toast("An admin with this email already exists.", "err");
+        const newId = uid("ADM");
+        try {
+          const res = await fetch("/api/store", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${state.session.sessionToken}`
+            },
+            body: JSON.stringify({
+              action: "create_admin",
+              admin: {
+                id: newId,
+                name,
+                email,
+                password,
+                role,
+                permissions: permissions.length ? permissions : ["dashboard"],
+                createdAt: nowIso()
+              }
+            })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.ok) {
+            toast(json.message || "Could not create admin.", "err");
+            return;
+          }
+          if (Array.isArray(json.admins)) {
+            state.admins = json.admins;
+            writeJson(KEYS.admins, state.admins, true);
+          }
+        } catch {
+          toast("Network error creating admin.", "err");
           return;
         }
-        const passwordHash = await sha256(`${SALT}:${password}`);
-        state.admins.push({
-          id: uid("ADM"),
-          name,
-          emailHash,
-          emailLabel: email.replace(/(^..).*(@.*)/, "$1***$2"),
-          passwordHash,
-          role,
-          permissions: permissions.length ? permissions : ["dashboard"],
-          isOwner: false,
-          locked: false,
-          createdAt: nowIso()
-        });
-        writeJson(KEYS.admins, state.admins);
         logAudit("ADMINS", "CREATE", `Added admin "${name}" with role "${role}"`);
         closeModal();
         renderCurrentSection();
-        toast("Admin added. They will login with 2-step email OTP.");
+        toast("Admin added! They can now log in immediately on any device.");
       };
     });
   }
@@ -1729,9 +1764,13 @@
     $("set-website").value = state.settings.website || "";
 
     $("storage-status-box").innerHTML = `
-      <div class="font-extrabold text-slate-900 mb-1">Active Data Summary</div>
-      <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance Entries: <strong>${state.finance.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Audit Logs: <strong>${state.audit.length}</strong></div>
-      <div class="mt-2 text-[11px] text-slate-600">Leads Storage Mode: <strong>${state.leadsStorage === "cloud_kv" ? "Cloud KV (Permanent Sync)" : "Serverless Warm Cache + Local Browser"}</strong></div>
+      <div class="font-extrabold text-slate-900 mb-1">Live Cloud Sync Status</div>
+      <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance: <strong>${state.finance.length}</strong> &bull; Projects: <strong>${state.projects.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Admins: <strong>${state.admins.length}</strong></div>
+      <div class="mt-2 p-2.5 rounded-lg text-[11px] font-semibold ${state.leadsStorage === "cloud_kv" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-900 border border-amber-200"}">
+        ${state.leadsStorage === "cloud_kv"
+          ? "✓ Cloud Database Connected! All laptops, mobiles & admins share the exact same live data."
+          : "⚠ Cloud Database Not Attached Yet: Go to Vercel → Storage → Create Upstash Redis → Connect to this project → Redeploy. After that, every mobile & admin sees live data permanently!"}
+      </div>
     `;
   }
 
@@ -2068,30 +2107,7 @@
 
     $("login-step1-form").onsubmit = async (e) => {
       e.preventDefault();
-      const email = $("login-email").value.trim().toLowerCase();
-      const pass = $("login-password").value;
-      const adminObj = await matchAdminCredentials(email, pass);
-      if (!adminObj) {
-        return showAuthMsg("error", "Invalid email address or password.");
-      }
-      await requestEmailOtp(adminObj);
-    };
-
-    $("login-step2-form").onsubmit = async (e) => {
-      e.preventDefault();
-      await handleOtpVerify($("otp-code-input").value);
-    };
-
-    $("back-to-step1-btn").onclick = () => {
-      state.pendingAuth = null;
-      $("login-step2-form").classList.add("hidden");
-      $("login-step1-form").classList.remove("hidden");
-      showAuthMsg("", "");
-    };
-
-    $("resend-otp-btn").onclick = async () => {
-      if (!state.pendingAuth) return;
-      await requestEmailOtp(state.pendingAuth.admin);
+      await performInstantLogin($("login-email").value, $("login-password").value);
     };
 
     $("logout-btn").onclick = () => {
@@ -2100,8 +2116,6 @@
       state.session = null;
       $("admin-shell").classList.add("hidden");
       $("auth-gate").classList.remove("hidden");
-      $("login-step2-form").classList.add("hidden");
-      $("login-step1-form").classList.remove("hidden");
       $("login-password").value = "";
       showAuthMsg("", "");
     };
@@ -2169,6 +2183,7 @@
       toast("Company profile saved.");
     };
 
+    if ($("push-cloud-btn")) $("push-cloud-btn").onclick = () => pushAllLocalToCloud(false);
     $("backup-export-btn").onclick = exportJsonBackup;
     $("backup-import-input").onchange = (e) => importJsonBackup(e.target.files[0]);
 

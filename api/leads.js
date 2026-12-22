@@ -1,11 +1,7 @@
-const { getStoredLeads, saveStoredLeads, verifySignedToken, sendJson, parseBody } = require("./_lib");
+const { getStoredLeads, saveStoredLeads, getAuthSession, sendJson, parseBody } = require("./_lib");
 
 function isAuthorized(req) {
-  const auth = req.headers.authorization || "";
-  if (!auth.startsWith("Bearer ")) return false;
-  const token = auth.slice(7).trim();
-  const payload = verifySignedToken(token);
-  return Boolean(payload && payload.authenticated);
+  return Boolean(getAuthSession(req));
 }
 
 module.exports = async function handler(req, res) {
