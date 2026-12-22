@@ -55,23 +55,43 @@ function safeEqualHex(hexA, hexB) {
 
 // =========================================================
 // MONGODB ATLAS CONNECTION (Serverless Cached Client)
+// Auto-detects MONGODB_URI, MONGODB_URL, MONGO_URI, or ANY Vercel integration prefix
 // =========================================================
+function findMongoEnv() {
+  const priority = ["MONGODB_URI", "MONGODB_URL", "MONGO_URI", "MONGO_URL", "DATABASE_URL"];
+  for (const key of priority) {
+    const val = String(process.env[key] || "").trim();
+    if (val.startsWith("mongodb+srv://") || val.startsWith("mongodb://")) {
+      return { key, uri: val };
+    }
+  }
+  for (const key of Object.keys(process.env)) {
+    const val = String(process.env[key] || "").trim();
+    if (val.startsWith("mongodb+srv://") || val.startsWith("mongodb://")) {
+      return { key, uri: val };
+    }
+  }
+  return { key: null, uri: "" };
+}
+
 function getMongoUri() {
-  return (process.env.MONGODB_URI || process.env.MONGO_URL || "").trim();
+  return findMongoEnv().uri;
 }
 
 async function getMongoDb() {
-  const uri = getMongoUri();
+  const { uri } = findMongoEnv();
   if (!uri) return null;
-  if (!global._aethMongoPromise) {
+  if (!global._aethMongoPromise || global._aethMongoUri !== uri) {
     const { MongoClient } = require("mongodb");
     const client = new MongoClient(uri, {
       maxPoolSize: 5,
       serverSelectionTimeoutMS: 8000,
       connectTimeoutMS: 8000
     });
+    global._aethMongoUri = uri;
     global._aethMongoPromise = client.connect().catch((err) => {
       global._aethMongoPromise = null;
+      global._aethMongoUri = null;
       throw err;
     });
   }
@@ -339,6 +359,7 @@ module.exports = {
   verifySignedToken,
   safeEqualHex,
   getMongoUri,
+  findMongoEnv,
   getMongoDb,
   getKvConfig,
   getStorageMode,

@@ -29,6 +29,7 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 401, { ok: false, message: "Unauthorized admin session." });
   }
 
+  try {
   // GET: Fetch full synchronized workspace state across all devices
   if (req.method === "GET") {
     const storage = getStorageMode();
@@ -209,4 +210,10 @@ module.exports = async function handler(req, res) {
   }
 
   return sendJson(res, 405, { ok: false, message: "Method not allowed" });
+  } catch (err) {
+    return sendJson(res, 500, {
+      ok: false,
+      message: `Database error: ${String(err && err.message ? err.message : "Connection failed")}`
+    });
+  }
 };

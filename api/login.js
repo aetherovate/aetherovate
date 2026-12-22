@@ -52,7 +52,18 @@ module.exports = async function handler(req, res) {
   }
 
   // 2. Sub-admins synced in Cloud Store (works across ANY mobile/laptop device!)
-  const { data: admins, storage } = await getCollection("admins", []);
+  let admins = [];
+  let storage = "ephemeral_tmp";
+  try {
+    const resCol = await getCollection("admins", []);
+    admins = resCol.data;
+    storage = resCol.storage;
+  } catch (err) {
+    return sendJson(res, 500, {
+      ok: false,
+      message: `Database connection error: ${String(err && err.message ? err.message : "Could not reach MongoDB Atlas")}`
+    });
+  }
   const list = Array.isArray(admins) ? admins : [];
   const found = list.find(
     (a) => a && !a.isOwner && a.emailHash && a.passwordHash &&
