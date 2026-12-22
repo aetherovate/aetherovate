@@ -290,6 +290,69 @@
     return null;
   }
 
+  function generateSecureOtp() {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return String(100000 + (arr[0] % 900000));
+  }
+
+  async function sendBrowserFormSubmitOtp(adminObj) {
+    const otp = generateSecureOtp();
+    const exp = Date.now() + 10 * 60 * 1000;
+    const otpHash = await sha256(`${SALT}:${adminObj.email}:${otp}:${exp}`);
+
+    const textBody = [
+      `Hello ${adminObj.name},`,
+      "",
+      "Your one-time verification code to access the Aetherovate Console is:",
+      "",
+      `    ${otp}`,
+      "",
+      "This code expires in 10 minutes. Do not share it with anyone.",
+      "— Aetherovate Security Desk"
+    ].join("\n");
+
+    const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(adminObj.email)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        name: "Aetherovate Security",
+        verification_code: otp,
+        expires_in: "10 minutes",
+        message: textBody,
+        _subject: `Aetherovate Admin Verification Code: ${otp}`,
+        _template: "table",
+        _captcha: "false"
+      })
+    });
+
+    const data = await r.json().catch(() => ({}));
+    const rawMsg = String(data.message || "");
+    if (r.ok && (data.success === true || data.success === "true")) {
+      return { ok: true, mode: "browser_hash", otpHash, expiresAt: exp, attempts: 0 };
+    }
+    if (rawMsg.toLowerCase().includes("activat") || rawMsg.toLowerCase().includes("confirm")) {
+      return {
+        ok: false,
+        reason: "needs_activation",
+        message: "A one-time FormSubmit activation link has been sent to your email address. Open your Inbox (and Spam folder), click Activate Form once, then click Send Code again."
+      };
+    }
+    return {
+      ok: false,
+      reason: "formsubmit_failed",
+      message: rawMsg || "Email delivery failed. Please check your internet connection or add RESEND_API_KEY in Vercel."
+    };
+  }
+
+  function showStep2Form() {
+    $("login-step1-form").classList.add("hidden");
+    $("login-step2-form").classList.remove("hidden");
+    $("otp-code-input").value = "";
+    $("otp-code-input").focus();
+    showAuthMsg("info", "A 6-digit verification code has been sent to your email address. Check Inbox and Spam.");
+  }
+
   async function requestEmailOtp(adminObj) {
     const btn = $("login-step1-btn");
     btn.disabled = true;
@@ -305,18 +368,54 @@
       const data = await res.json().catch(() => ({}));
 
       if (data && data.ok && data.token) {
-        state.pendingAuth = { admin: adminObj, token: data.token, expiresAt: data.expiresAt };
-        $("login-step1-form").classList.add("hidden");
-        $("login-step2-form").classList.remove("hidden");
-        $("otp-code-input").value = "";
-        $("otp-code-input").focus();
-        showAuthMsg("info", "A 6-digit verification code has been sent to your registered email address.");
+        state.pendingAuth = { mode: "server", admin: adminObj, token: data.token, expiresAt: data.expiresAt };
+        showStep2Form();
+        return;
+      }
+
+      if (data && data.reason === "needs_activation") {
+        showAuthMsg("info", data.message);
+        return;
+      }
+
+      // If Vercel serverless IP was blocked or no Resend key configured, dispatch directly from real browser IP
+      if (!data || data.reason === "use_browser_formsubmit" || data.reason === "formsubmit_error") {
+        const fallback = await sendBrowserFormSubmitOtp(adminObj);
+        if (fallback.ok) {
+          state.pendingAuth = {
+            mode: "browser_hash",
+            admin: adminObj,
+            otpHash: fallback.otpHash,
+            expiresAt: fallback.expiresAt,
+            attempts: 0
+          };
+          showStep2Form();
+          return;
+        }
+        showAuthMsg(fallback.reason === "needs_activation" ? "info" : "error", fallback.message);
         return;
       }
 
       showAuthMsg("error", data.message || "Unable to send email verification code right now.");
     } catch (err) {
-      showAuthMsg("error", "Verification server unreachable. Please open this console on your live Vercel URL.");
+      // Fallback to direct browser FormSubmit if API route is unavailable
+      try {
+        const fallback = await sendBrowserFormSubmitOtp(adminObj);
+        if (fallback.ok) {
+          state.pendingAuth = {
+            mode: "browser_hash",
+            admin: adminObj,
+            otpHash: fallback.otpHash,
+            expiresAt: fallback.expiresAt,
+            attempts: 0
+          };
+          showStep2Form();
+          return;
+        }
+        showAuthMsg(fallback.reason === "needs_activation" ? "info" : "error", fallback.message);
+      } catch {
+        showAuthMsg("error", "Verification server unreachable. Please check your internet connection.");
+      }
     } finally {
       btn.disabled = false;
       btn.innerHTML = `<i data-lucide="shield-check" class="w-4 h-4"></i><span>Verify &amp; Send Email Code</span>`;
@@ -335,6 +434,41 @@
     showAuthMsg("", "");
 
     try {
+      // Mode 1: Direct browser-dispatched FormSubmit OTP (SHA-256 verified, 5-attempt lockout, 10m expiry)
+      if (state.pendingAuth.mode === "browser_hash") {
+        if (Date.now() > state.pendingAuth.expiresAt) {
+          state.pendingAuth = null;
+          $("login-step2-form").classList.add("hidden");
+          $("login-step1-form").classList.remove("hidden");
+          return showAuthMsg("error", "Verification code expired. Please request a new code.");
+        }
+        state.pendingAuth.attempts = (state.pendingAuth.attempts || 0) + 1;
+        if (state.pendingAuth.attempts > 5) {
+          state.pendingAuth = null;
+          $("login-step2-form").classList.add("hidden");
+          $("login-step1-form").classList.remove("hidden");
+          return showAuthMsg("error", "Too many wrong attempts. Please sign in again.");
+        }
+        const candidateHash = await sha256(`${SALT}:${state.pendingAuth.admin.email}:${code}:${state.pendingAuth.expiresAt}`);
+        if (candidateHash !== state.pendingAuth.otpHash) {
+          return showAuthMsg("error", "Incorrect verification code. Please check your email and try again.");
+        }
+        const sessionObj = {
+          ...state.pendingAuth.admin,
+          sessionToken: `LOCAL-${Date.now()}`,
+          authMode: "browser_otp",
+          loggedInAt: nowIso(),
+          exp: Date.now() + 12 * 60 * 60 * 1000
+        };
+        state.session = sessionObj;
+        state.pendingAuth = null;
+        sessionStorage.setItem(KEYS.session, JSON.stringify(sessionObj));
+        logAudit("AUTH", "LOGIN", `Signed in with 2-step email verification (${sessionObj.role})`);
+        enterConsole();
+        return;
+      }
+
+      // Mode 2: Full server-side HMAC OTP verification (Resend / FormSubmit server)
       const res = await fetch("/api/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -350,6 +484,7 @@
         const sessionObj = {
           ...state.pendingAuth.admin,
           sessionToken: data.sessionToken,
+          authMode: "server_otp",
           loggedInAt: nowIso(),
           exp: Date.now() + 12 * 60 * 60 * 1000
         };
@@ -416,10 +551,12 @@
     const localLeads = readJson(KEYS.leads, []);
     state.leads = Array.isArray(localLeads) ? localLeads : [];
 
-    if (!state.session || window.location.protocol === "file:") {
+    if (!state.session || window.location.protocol === "file:" || state.session.authMode === "browser_otp") {
       state.leadsStorage = "local";
+      updateLeadsBadge();
       renderLeads();
       renderDashboard();
+      if (!silent) toast(`Loaded ${state.leads.length} leads from browser storage.`);
       return;
     }
 

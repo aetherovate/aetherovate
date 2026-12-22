@@ -5,21 +5,19 @@
   "outputDirectory": ".",
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/admin_add", "destination": "/admin_add/index.html" },
-    { "source": "/admin_add/", "destination": "/admin_add/index.html" },
-    { "source": "/admin_address", "destination": "/admin_add/index.html" },
-    { "source": "/admin_address/", "destination": "/admin_add/index.html" }
+    { "source": "/xd545398600c75f79fbc1", "destination": "/xd545398600c75f79fbc1/index.html" },
+    { "source": "/xd545398600c75f79fbc1/", "destination": "/xd545398600c75f79fbc1/index.html" }
   ],
   "headers": [
     {
-      "source": "/admin_add/(.*)",
+      "source": "/xd545398600c75f79fbc1/(.*)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Cache-Control", "value": "no-store, max-age=0" }
       ]
     },
     {
-      "source": "/admin_add",
+      "source": "/xd545398600c75f79fbc1",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" },
         { "key": "Cache-Control", "value": "no-store, max-age=0" }

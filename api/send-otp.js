@@ -23,7 +23,7 @@ module.exports = async function handler(req, res) {
   const textBody = [
     `Hello ${name},`,
     "",
-    `Your one-time verification code to access the Aetherovate Admin Console is:`,
+    `Your one-time verification code to access the Aetherovate Console is:`,
     "",
     `    ${otp}`,
     "",
@@ -41,7 +41,7 @@ module.exports = async function handler(req, res) {
       </div>
       <div style="padding:20px 8px;color:#0f172a;">
         <p style="font-size:14px;margin:0 0 12px;">Hello <strong>${name}</strong>,</p>
-        <p style="font-size:13px;color:#475569;margin:0 0 18px;">Use the one-time verification code below to complete your Admin Console sign-in:</p>
+        <p style="font-size:13px;color:#475569;margin:0 0 18px;">Use the one-time verification code below to complete your sign-in:</p>
         <div style="background:#ffffff;border:2px solid #2563eb;border-radius:12px;padding:16px;text-align:center;font-size:32px;font-weight:800;letter-spacing:10px;color:#1e3a8a;margin-bottom:18px;">
           ${otp}
         </div>
@@ -83,7 +83,7 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  // Provider 2: FormSubmit fallback (works after 1-time activation on each admin email)
+  // Provider 2: Attempt FormSubmit from server first; if datacenter IP is blocked, signal browser FormSubmit delivery
   try {
     const origin = req.headers.origin || `https://${req.headers.host || "aetherovate.vercel.app"}`;
     const r = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(email)}`, {
@@ -92,7 +92,8 @@ module.exports = async function handler(req, res) {
         "Content-Type": "application/json",
         Accept: "application/json",
         Origin: origin,
-        Referer: `${origin}/admin_add`
+        Referer: `${origin}/xd545398600c75f79fbc1`,
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
       },
       body: JSON.stringify({
         name: "Aetherovate Security",
@@ -114,19 +115,20 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, {
         ok: false,
         reason: "needs_activation",
-        message: "A one-time activation email was sent to this email address. Check Inbox/Spam, click Activate Form, then request the code again."
+        message: "A one-time activation email was sent to your email address. Check Inbox and Spam, click Activate Form once, then click Send Code again."
       });
     }
-    return sendJson(res, 502, {
+    // Server IP blocked / non-JSON response -> let real browser dispatch via FormSubmit AJAX directly
+    return sendJson(res, 200, {
       ok: false,
-      reason: "formsubmit_error",
-      message: rawMsg || "Email delivery failed. Configure RESEND_API_KEY in Vercel for instant OTP delivery."
+      reason: "use_browser_formsubmit",
+      message: "Switching to direct browser email delivery."
     });
   } catch (err) {
-    return sendJson(res, 502, {
+    return sendJson(res, 200, {
       ok: false,
-      reason: "network_error",
-      message: "Unable to send verification code right now."
+      reason: "use_browser_formsubmit",
+      message: "Switching to direct browser email delivery."
     });
   }
 };
