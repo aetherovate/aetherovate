@@ -2,12 +2,13 @@ const {
   SALT,
   COLLECTIONS,
   sha256,
-  kvGet,
-  kvSet,
-  kvDel,
-  getKvConfig,
+  getStorageMode,
   getCollection,
   setCollection,
+  appendAuditDoc,
+  saveResumeDoc,
+  getResumeDoc,
+  deleteResumeDoc,
   ensureLockedOwner,
   stripSensitiveAdmin,
   getAuthSession,
@@ -30,8 +31,7 @@ module.exports = async function handler(req, res) {
 
   // GET: Fetch full synchronized workspace state across all devices
   if (req.method === "GET") {
-    const kv = getKvConfig();
-    const storage = kv ? "cloud_kv" : "ephemeral_tmp";
+    const storage = getStorageMode();
 
     const [leads, clients, finance, projects, members, admins, audit, settings] = await Promise.all([
       getCollection("leads", []),
@@ -119,9 +119,7 @@ module.exports = async function handler(req, res) {
     if (action === "append_audit") {
       const entry = body.entry;
       if (!entry || !entry.details) return sendJson(res, 400, { ok: false, message: "Audit entry required." });
-      const { data: list } = await getCollection("audit", []);
-      const next = [entry, ...(Array.isArray(list) ? list : [])].slice(0, 1000);
-      const storage = await setCollection("audit", next);
+      const storage = await appendAuditDoc(entry);
       return sendJson(res, 200, { ok: true, storage });
     }
 
@@ -177,35 +175,20 @@ module.exports = async function handler(req, res) {
       if (!memberId || !record || !record.dataUrl) {
         return sendJson(res, 400, { ok: false, message: "Resume data missing." });
       }
-      const kv = getKvConfig();
-      if (kv) {
-        await kvSet(`aetherovate:resume:${memberId}`, record);
-        return sendJson(res, 200, { ok: true, storage: "cloud_kv" });
-      }
-      const tmpRes = await getCollection("resumes_map", {});
-      const map = tmpRes.data && typeof tmpRes.data === "object" ? tmpRes.data : {};
-      map[memberId] = record;
-      await setCollection("resumes_map", map);
-      return sendJson(res, 200, { ok: true, storage: "ephemeral_tmp" });
+      const storage = await saveResumeDoc(memberId, record);
+      return sendJson(res, 200, { ok: true, storage });
     }
 
     if (action === "get_resume") {
       const memberId = String(body.memberId || "");
       if (!memberId) return sendJson(res, 400, { ok: false, message: "memberId required." });
-      const kv = getKvConfig();
-      if (kv) {
-        const record = await kvGet(`aetherovate:resume:${memberId}`);
-        return sendJson(res, 200, { ok: Boolean(record), record: record || null });
-      }
-      const tmpRes = await getCollection("resumes_map", {});
-      const map = tmpRes.data && typeof tmpRes.data === "object" ? tmpRes.data : {};
-      return sendJson(res, 200, { ok: Boolean(map[memberId]), record: map[memberId] || null });
+      const record = await getResumeDoc(memberId);
+      return sendJson(res, 200, { ok: Boolean(record), record: record || null });
     }
 
     if (action === "delete_resume") {
       const memberId = String(body.memberId || "");
-      const kv = getKvConfig();
-      if (kv && memberId) await kvDel(`aetherovate:resume:${memberId}`);
+      if (memberId) await deleteResumeDoc(memberId);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -218,7 +201,7 @@ module.exports = async function handler(req, res) {
         }
       }
       await Promise.all(results);
-      const storage = getKvConfig() ? "cloud_kv" : "ephemeral_tmp";
+      const storage = getStorageMode();
       return sendJson(res, 200, { ok: true, storage, syncedAt: new Date().toISOString() });
     }
 

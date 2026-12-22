@@ -139,12 +139,17 @@
     } catch {}
   }
 
+  function isCloudLive() {
+    return state.leadsStorage === "mongodb" || state.leadsStorage === "cloud_kv";
+  }
+
   function updateCloudSyncPill() {
     const pill = $("cloud-sync-pill");
     if (!pill) return;
-    if (state.leadsStorage === "cloud_kv") {
+    if (isCloudLive()) {
+      const label = state.leadsStorage === "mongodb" ? "MongoDB Live" : "Cloud Live";
       pill.className = "hidden sm:inline-flex badge bg-emerald-50 text-emerald-800 border border-emerald-200";
-      pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span><span>Cloud Live</span>`;
+      pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span><span>${label}</span>`;
     } else {
       pill.className = "hidden sm:inline-flex badge bg-amber-50 text-amber-800 border border-amber-200";
       pill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span><span>Connect Cloud DB</span>`;
@@ -525,9 +530,9 @@
         state.leads.length + state.clients.length + state.finance.length +
         state.projects.length + state.members.length;
 
-      if (cloudTotal === 0 && localTotal > 0 && state.leadsStorage === "cloud_kv") {
+      if (cloudTotal === 0 && localTotal > 0 && isCloudLive()) {
         await pushAllLocalToCloud(true);
-        if (!silent) toast("Synced existing device data to Cloud!");
+        if (!silent) toast("Synced existing device data to MongoDB Atlas!");
       } else {
         // Pull authoritative live cloud state across all collections
         state.leads = Array.isArray(d.leads) ? d.leads : [];
@@ -547,7 +552,7 @@
         writeJson(KEYS.admins, state.admins, true);
         writeJson(KEYS.audit, state.audit, true);
         writeJson(KEYS.settings, state.settings, true);
-        if (!silent) toast(state.leadsStorage === "cloud_kv" ? "All devices synced live from Cloud!" : "Synced from temporary cache (connect Upstash Redis in Vercel for permanent sync).");
+        if (!silent) toast(isCloudLive() ? "All devices synced live from MongoDB Atlas!" : "Synced from temp cache — add MONGODB_URI in Vercel for permanent sync.");
       }
     } catch {
       state.leadsStorage = "local";
@@ -858,9 +863,9 @@
       return [l.name, l.company, l.phone, l.email, l.service, l.source, l.message].some((v) => String(v || "").toLowerCase().includes(q));
     });
 
-    const syncNote = state.leadsStorage === "cloud_kv"
-      ? "Cloud KV Connected: Website inquiries sync live across all devices."
-      : "Sync Active (Browser + Serverless Warm Cache): Add Vercel KV / Upstash Redis env vars for permanent cross-device cloud sync.";
+    const syncNote = isCloudLive()
+      ? `✓ ${state.leadsStorage === "mongodb" ? "MongoDB Atlas" : "Cloud KV"} Live: Website inquiries sync across all mobiles, laptops & admins.`
+      : "⚠ Add MONGODB_URI in Vercel Environment Variables & Redeploy for permanent cross-device sync.";
     $("leads-sync-note").textContent = syncNote;
 
     $("leads-tbody").innerHTML = filtered.length
@@ -1766,10 +1771,10 @@
     $("storage-status-box").innerHTML = `
       <div class="font-extrabold text-slate-900 mb-1">Live Cloud Sync Status</div>
       <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance: <strong>${state.finance.length}</strong> &bull; Projects: <strong>${state.projects.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Admins: <strong>${state.admins.length}</strong></div>
-      <div class="mt-2 p-2.5 rounded-lg text-[11px] font-semibold ${state.leadsStorage === "cloud_kv" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-900 border border-amber-200"}">
-        ${state.leadsStorage === "cloud_kv"
-          ? "✓ Cloud Database Connected! All laptops, mobiles & admins share the exact same live data."
-          : "⚠ Cloud Database Not Attached Yet: Go to Vercel → Storage → Create Upstash Redis → Connect to this project → Redeploy. After that, every mobile & admin sees live data permanently!"}
+      <div class="mt-2 p-2.5 rounded-lg text-[11px] font-semibold ${isCloudLive() ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-900 border border-amber-200"}">
+        ${isCloudLive()
+          ? `✓ ${state.leadsStorage === "mongodb" ? "MongoDB Atlas" : "Cloud KV"} Connected! All laptops, mobiles & admins share the exact same live data.`
+          : "⚠ Add MONGODB_URI in Vercel → Project → Settings → Environment Variables → Redeploy. After that, every mobile & admin sees live data permanently!"}
       </div>
     `;
   }

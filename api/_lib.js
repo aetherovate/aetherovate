@@ -6,6 +6,7 @@ const SALT = "aeth-vault-2047";
 const OWNER_EMAIL_HASH = "e0afef14f456eb0bc5dc38b373f3d043318e5ea4fc57bd516d35c5a8aa58a487";
 const OWNER_PASS_HASH = "a92b7b999a1a44b0309d4fb2c146330b2b34fb47fcd9a04aa2fadf4994ff3731";
 const SECRET = process.env.ADMIN_SESSION_SECRET || process.env.OTP_SECRET || "aetherovate-hmac-key-rotate-in-vercel-env-2047";
+const DB_NAME = process.env.MONGODB_DB || "aetherovate";
 const TMP_STORE_FILE = path.join("/tmp", "aetherovate_cloud_store_v2.json");
 
 const COLLECTIONS = ["leads", "clients", "finance", "projects", "members", "admins", "audit", "settings"];
@@ -52,6 +53,35 @@ function safeEqualHex(hexA, hexB) {
   }
 }
 
+// =========================================================
+// MONGODB ATLAS CONNECTION (Serverless Cached Client)
+// =========================================================
+function getMongoUri() {
+  return (process.env.MONGODB_URI || process.env.MONGO_URL || "").trim();
+}
+
+async function getMongoDb() {
+  const uri = getMongoUri();
+  if (!uri) return null;
+  if (!global._aethMongoPromise) {
+    const { MongoClient } = require("mongodb");
+    const client = new MongoClient(uri, {
+      maxPoolSize: 5,
+      serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000
+    });
+    global._aethMongoPromise = client.connect().catch((err) => {
+      global._aethMongoPromise = null;
+      throw err;
+    });
+  }
+  const client = await global._aethMongoPromise;
+  return client.db(DB_NAME);
+}
+
+// =========================================================
+// OPTIONAL UPSTASH REDIS / VERCEL KV FALLBACK
+// =========================================================
 function getKvConfig() {
   const url =
     process.env.UPSTASH_REDIS_REST_URL ||
@@ -76,11 +106,7 @@ async function kvGet(key) {
   if (!res.ok) return null;
   const data = await res.json();
   if (!data || data.result == null) return null;
-  try {
-    return JSON.parse(data.result);
-  } catch {
-    return null;
-  }
+  try { return JSON.parse(data.result); } catch { return null; }
 }
 
 async function kvSet(key, value) {
@@ -88,10 +114,7 @@ async function kvSet(key, value) {
   if (!kv) return false;
   const res = await fetch(`${kv.url}/set/${encodeURIComponent(key)}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${kv.token}`,
-      "Content-Type": "text/plain"
-    },
+    headers: { Authorization: `Bearer ${kv.token}`, "Content-Type": "text/plain" },
     body: JSON.stringify(value)
   });
   return res.ok;
@@ -107,43 +130,150 @@ async function kvDel(key) {
   return res.ok;
 }
 
+// =========================================================
+// EPHEMERAL /tmp FALLBACK (Only when no Cloud DB env var set)
+// =========================================================
 function readTmpStore() {
   try {
     if (!fs.existsSync(TMP_STORE_FILE)) return {};
     return JSON.parse(fs.readFileSync(TMP_STORE_FILE, "utf8")) || {};
-  } catch {
-    return {};
-  }
+  } catch { return {}; }
 }
 
 function writeTmpStore(store) {
   try {
     fs.writeFileSync(TMP_STORE_FILE, JSON.stringify(store), "utf8");
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
+function getStorageMode() {
+  if (getMongoUri()) return "mongodb";
+  if (getKvConfig()) return "cloud_kv";
+  return "ephemeral_tmp";
+}
+
+function stripMongoId(doc) {
+  if (!doc) return doc;
+  const { _id, ...rest } = doc;
+  return rest;
+}
+
+// =========================================================
+// UNIFIED COLLECTION CRUD (MongoDB Atlas > Redis KV > /tmp)
+// =========================================================
 async function getCollection(name, fallback) {
-  const kv = getKvConfig();
-  if (kv) {
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    if (name === "settings") {
+      const doc = await db.collection("settings").findOne({ _id: "company" });
+      return { data: doc ? stripMongoId(doc) : (fallback || {}), storage: "mongodb" };
+    }
+    const sortField = name === "audit" ? "timestamp" : "createdAt";
+    const docs = await db.collection(name).find({}).sort({ [sortField]: -1 }).limit(1000).toArray();
+    return { data: docs.map(stripMongoId), storage: "mongodb" };
+  }
+
+  if (getKvConfig()) {
     const val = await kvGet(`aetherovate:${name}`);
     return { data: val ?? fallback, storage: "cloud_kv" };
   }
+
   const tmp = readTmpStore();
   return { data: tmp[name] ?? fallback, storage: "ephemeral_tmp" };
 }
 
 async function setCollection(name, value) {
-  const kv = getKvConfig();
-  if (kv) {
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    const col = db.collection(name);
+    if (name === "settings") {
+      const obj = value && typeof value === "object" ? value : {};
+      await col.replaceOne({ _id: "company" }, { _id: "company", ...obj, updatedAt: new Date().toISOString() }, { upsert: true });
+      return "mongodb";
+    }
+    const arr = Array.isArray(value) ? value : [];
+    const ids = [];
+    const ops = arr.map((item) => {
+      const id = String(item.id || `${name}-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
+      ids.push(id);
+      const doc = { ...item, id, _id: id };
+      return { replaceOne: { filter: { _id: id }, replacement: doc, upsert: true } };
+    });
+    if (ops.length) {
+      await col.bulkWrite(ops, { ordered: false });
+    }
+    await col.deleteMany(ids.length ? { _id: { $nin: ids } } : {});
+    return "mongodb";
+  }
+
+  if (getKvConfig()) {
     await kvSet(`aetherovate:${name}`, value);
     return "cloud_kv";
   }
+
   const tmp = readTmpStore();
   tmp[name] = value;
   writeTmpStore(tmp);
+  return "ephemeral_tmp";
+}
+
+async function appendAuditDoc(entry) {
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    const id = String(entry.id || `LOG-${Date.now()}-${Math.floor(Math.random() * 1000)}`);
+    await db.collection("audit").replaceOne({ _id: id }, { ...entry, id, _id: id }, { upsert: true });
+    return "mongodb";
+  }
+  const { data: list } = await getCollection("audit", []);
+  const next = [entry, ...(Array.isArray(list) ? list : [])].slice(0, 1000);
+  return setCollection("audit", next);
+}
+
+async function saveResumeDoc(memberId, record) {
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    await db.collection("resumes").replaceOne(
+      { _id: String(memberId) },
+      { ...record, _id: String(memberId), memberId: String(memberId) },
+      { upsert: true }
+    );
+    return "mongodb";
+  }
+  if (getKvConfig()) {
+    await kvSet(`aetherovate:resume:${memberId}`, record);
+    return "cloud_kv";
+  }
+  const tmpRes = await getCollection("resumes_map", {});
+  const map = tmpRes.data && typeof tmpRes.data === "object" ? tmpRes.data : {};
+  map[memberId] = record;
+  return setCollection("resumes_map", map);
+}
+
+async function getResumeDoc(memberId) {
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    const doc = await db.collection("resumes").findOne({ _id: String(memberId) });
+    return doc ? stripMongoId(doc) : null;
+  }
+  if (getKvConfig()) {
+    return kvGet(`aetherovate:resume:${memberId}`);
+  }
+  const tmpRes = await getCollection("resumes_map", {});
+  const map = tmpRes.data && typeof tmpRes.data === "object" ? tmpRes.data : {};
+  return map[memberId] || null;
+}
+
+async function deleteResumeDoc(memberId) {
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    await db.collection("resumes").deleteOne({ _id: String(memberId) });
+    return "mongodb";
+  }
+  if (getKvConfig()) {
+    await kvDel(`aetherovate:resume:${memberId}`);
+    return "cloud_kv";
+  }
   return "ephemeral_tmp";
 }
 
@@ -198,11 +328,7 @@ function sendJson(res, status, obj) {
 function parseBody(req) {
   if (!req.body) return {};
   if (typeof req.body === "object") return req.body;
-  try {
-    return JSON.parse(req.body);
-  } catch {
-    return {};
-  }
+  try { return JSON.parse(req.body); } catch { return {}; }
 }
 
 module.exports = {
@@ -212,12 +338,16 @@ module.exports = {
   createSignedToken,
   verifySignedToken,
   safeEqualHex,
+  getMongoUri,
+  getMongoDb,
   getKvConfig,
-  kvGet,
-  kvSet,
-  kvDel,
+  getStorageMode,
   getCollection,
   setCollection,
+  appendAuditDoc,
+  saveResumeDoc,
+  getResumeDoc,
+  deleteResumeDoc,
   getStoredLeads,
   saveStoredLeads,
   getOwnerMeta,
