@@ -5,6 +5,8 @@ const {
   getStorageMode,
   getCollection,
   setCollection,
+  upsertDoc,
+  deleteDoc,
   appendAuditDoc,
   saveResumeDoc,
   getResumeDoc,
@@ -124,11 +126,36 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, { ok: true, storage });
     }
 
+    if (action === "upsert_item") {
+      const col = String(body.collection || "");
+      if (!["leads", "clients", "finance", "projects", "members"].includes(col)) {
+        return sendJson(res, 400, { ok: false, message: "Invalid collection." });
+      }
+      if (!body.item || !body.item.id) {
+        return sendJson(res, 400, { ok: false, message: "Item with id required." });
+      }
+      const { doc, storage } = await upsertDoc(col, body.item);
+      return sendJson(res, 200, { ok: true, item: doc, storage, syncedAt: new Date().toISOString() });
+    }
+
+    if (action === "delete_item") {
+      const col = String(body.collection || "");
+      const id = String(body.id || "");
+      if (!["leads", "clients", "finance", "projects", "members"].includes(col) || !id) {
+        return sendJson(res, 400, { ok: false, message: "Valid collection and id required." });
+      }
+      if (!session.isOwner && !session.canDelete) {
+        return sendJson(res, 403, { ok: false, message: "Delete permission is disabled for your admin account." });
+      }
+      const storage = await deleteDoc(col, id);
+      return sendJson(res, 200, { ok: true, storage, syncedAt: new Date().toISOString() });
+    }
+
     if (action === "create_admin") {
       if (!session.isOwner && !(session.permissions || []).includes("admins")) {
         return sendJson(res, 403, { ok: false, message: "Permission denied." });
       }
-      const { id, name, email, password, role, permissions, createdAt } = body.admin || {};
+      const { id, name, email, password, role, permissions, canDelete, createdAt } = body.admin || {};
       const cleanEmail = String(email || "").trim().toLowerCase();
       if (!name || !cleanEmail || !password || String(password).length < 6) {
         return sendJson(res, 400, { ok: false, message: "Valid name, email, and password (6+ chars) required." });
@@ -148,6 +175,7 @@ module.exports = async function handler(req, res) {
         passwordHash,
         role: String(role || "Admin").trim(),
         permissions: Array.isArray(permissions) && permissions.length ? permissions : ["dashboard"],
+        canDelete: Boolean(canDelete),
         isOwner: false,
         locked: false,
         createdAt: createdAt || new Date().toISOString()
@@ -157,7 +185,58 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 200, { ok: true, storage, admins: finalAdmins.map(stripSensitiveAdmin) });
     }
 
+    if (action === "update_admin") {
+      if (!session.isOwner && !(session.permissions || []).includes("admins")) {
+        return sendJson(res, 403, { ok: false, message: "Permission denied." });
+      }
+      const { id, name, email, password, role, permissions, canDelete } = body.admin || {};
+      if (!id || id === "OWNER-LOCKED") {
+        return sendJson(res, 403, { ok: false, message: "Primary Owner account is permanently locked." });
+      }
+      const { data: list } = await getCollection("admins", []);
+      const current = ensureLockedOwner(list);
+      const idx = current.findIndex((a) => a.id === id);
+      if (idx === -1) return sendJson(res, 404, { ok: false, message: "Admin account not found." });
+
+      const existing = current[idx];
+      let nextEmailHash = existing.emailHash;
+      let nextEmailLabel = existing.emailLabel;
+      if (email && String(email).trim()) {
+        const cleanEmail = String(email).trim().toLowerCase();
+        nextEmailHash = sha256(`${SALT}:${cleanEmail}`);
+        if (current.some((a) => a.id !== id && a.emailHash === nextEmailHash)) {
+          return sendJson(res, 409, { ok: false, message: "Another admin already uses this email." });
+        }
+        nextEmailLabel = cleanEmail.replace(/(^..).*(@.*)/, "$1***$2");
+      }
+
+      const nextPasswordHash = (password && String(password).length >= 6)
+        ? sha256(`${SALT}:${password}`)
+        : existing.passwordHash;
+
+      const updated = {
+        ...existing,
+        name: name ? String(name).trim() : existing.name,
+        emailHash: nextEmailHash,
+        emailLabel: nextEmailLabel,
+        passwordHash: nextPasswordHash,
+        role: role ? String(role).trim() : existing.role,
+        permissions: Array.isArray(permissions) && permissions.length ? permissions : existing.permissions,
+        canDelete: typeof canDelete === "boolean" ? canDelete : Boolean(existing.canDelete),
+        isOwner: false,
+        locked: false,
+        updatedAt: new Date().toISOString()
+      };
+      current[idx] = updated;
+      const finalAdmins = ensureLockedOwner(current);
+      const storage = await setCollection("admins", finalAdmins);
+      return sendJson(res, 200, { ok: true, storage, admins: finalAdmins.map(stripSensitiveAdmin) });
+    }
+
     if (action === "delete_admin") {
+      if (!session.isOwner && !session.canDelete) {
+        return sendJson(res, 403, { ok: false, message: "Delete permission is disabled for your admin account." });
+      }
       if (!session.isOwner && !(session.permissions || []).includes("admins")) {
         return sendJson(res, 403, { ok: false, message: "Permission denied." });
       }
@@ -165,10 +244,10 @@ module.exports = async function handler(req, res) {
       if (!id || id === "OWNER-LOCKED") {
         return sendJson(res, 403, { ok: false, message: "Primary Owner account is permanently locked." });
       }
-      const { data: list } = await getCollection("admins", []);
-      const next = ensureLockedOwner((Array.isArray(list) ? list : []).filter((a) => a.id !== id));
-      const storage = await setCollection("admins", next);
-      return sendJson(res, 200, { ok: true, storage, admins: next.map(stripSensitiveAdmin) });
+      const storage = await deleteDoc("admins", id);
+      const { data: remaining } = await getCollection("admins", []);
+      const finalAdmins = ensureLockedOwner(remaining);
+      return sendJson(res, 200, { ok: true, storage, admins: finalAdmins.map(stripSensitiveAdmin) });
     }
 
     if (action === "upload_resume") {

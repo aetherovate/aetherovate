@@ -53,6 +53,9 @@
     audit: [],
     settings: { ...DEFAULT_SETTINGS },
     leadsStorage: "local",
+    syncVersion: 0,
+    inFlightWrites: 0,
+    lastWriteAt: 0,
     charts: { revenue: null, projects: null },
     logoDataUrl: null
   };
@@ -122,6 +125,9 @@
   }
 
   async function pushCollectionToCloud(collection, data) {
+    state.syncVersion += 1;
+    state.inFlightWrites += 1;
+    state.lastWriteAt = Date.now();
     try {
       const res = await fetch("/api/store", {
         method: "PUT",
@@ -135,8 +141,82 @@
       if (json && json.ok) {
         state.leadsStorage = json.storage || state.leadsStorage;
         updateCloudSyncPill();
+        return true;
       }
-    } catch {}
+      if (json && json.message) toast(json.message, "err");
+      return false;
+    } catch {
+      return false;
+    } finally {
+      state.inFlightWrites = Math.max(0, state.inFlightWrites - 1);
+      state.lastWriteAt = Date.now();
+    }
+  }
+
+  async function upsertCloudItem(collection, item) {
+    state.syncVersion += 1;
+    state.inFlightWrites += 1;
+    state.lastWriteAt = Date.now();
+    try {
+      if (!state.session || window.location.protocol === "file:" || String(state.session.sessionToken || "").startsWith("LOCAL-")) {
+        return { ok: true, local: true };
+      }
+      const res = await fetch("/api/store", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${state.session.sessionToken}`
+        },
+        body: JSON.stringify({ action: "upsert_item", collection, item })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok) {
+        state.leadsStorage = json.storage || state.leadsStorage;
+        updateCloudSyncPill();
+        return { ok: true };
+      }
+      return { ok: false, message: json.message || "Failed to save to database." };
+    } catch {
+      return { ok: false, message: "Network error saving to database." };
+    } finally {
+      state.inFlightWrites = Math.max(0, state.inFlightWrites - 1);
+      state.lastWriteAt = Date.now();
+    }
+  }
+
+  async function deleteCloudItem(collection, id) {
+    if (!canDelete()) {
+      toast("Delete permission is disabled for your admin role.", "err");
+      return { ok: false, message: "Delete permission denied." };
+    }
+    state.syncVersion += 1;
+    state.inFlightWrites += 1;
+    state.lastWriteAt = Date.now();
+    try {
+      if (!state.session || window.location.protocol === "file:" || String(state.session.sessionToken || "").startsWith("LOCAL-")) {
+        return { ok: true, local: true };
+      }
+      const res = await fetch("/api/store", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${state.session.sessionToken}`
+        },
+        body: JSON.stringify({ action: "delete_item", collection, id })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.ok) {
+        state.leadsStorage = json.storage || state.leadsStorage;
+        updateCloudSyncPill();
+        return { ok: true };
+      }
+      return { ok: false, message: json.message || "Failed to delete from database." };
+    } catch {
+      return { ok: false, message: "Network error deleting from database." };
+    } finally {
+      state.inFlightWrites = Math.max(0, state.inFlightWrites - 1);
+      state.lastWriteAt = Date.now();
+    }
   }
 
   function isCloudLive() {
@@ -344,6 +424,11 @@
     return perms.includes(sectionId);
   }
 
+  function canDelete() {
+    if (!state.session) return false;
+    return Boolean(state.session.isOwner || state.session.canDelete);
+  }
+
   // =========================================================
   // AUTHENTICATION (SHA-256 + MANDATORY 2-STEP EMAIL OTP)
   // =========================================================
@@ -510,6 +595,12 @@
       return;
     }
 
+    // Never poll over fresh in-flight writes/deletes (prevents deleted items restoring back!)
+    if (silent && (state.inFlightWrites > 0 || Date.now() - state.lastWriteAt < 4000)) {
+      return;
+    }
+    const reqVersion = state.syncVersion;
+
     try {
       const res = await fetch("/api/store", {
         headers: { Authorization: `Bearer ${state.session.sessionToken}` }
@@ -518,22 +609,30 @@
       const json = await res.json();
       if (!json || !json.ok || !json.data) throw new Error("bad_payload");
 
+      // Discard stale poll response if a create/edit/delete happened while GET was in-flight
+      if (state.inFlightWrites > 0 || reqVersion !== state.syncVersion) {
+        return;
+      }
+
       const d = json.data;
       state.leadsStorage = json.storage || "ephemeral_tmp";
       updateCloudSyncPill();
 
-      // Auto-migrate existing laptop local data if Cloud DB is completely empty on first connect
+      // Auto-migrate ONLY once on first empty database connection (never after intentional deletes)
       const cloudTotal =
         (d.leads?.length || 0) + (d.clients?.length || 0) + (d.finance?.length || 0) +
         (d.projects?.length || 0) + (d.members?.length || 0);
       const localTotal =
         state.leads.length + state.clients.length + state.finance.length +
         state.projects.length + state.members.length;
+      const alreadyMigrated = localStorage.getItem("aeth_initial_cloud_migrated") === "1";
 
-      if (cloudTotal === 0 && localTotal > 0 && isCloudLive()) {
+      if (cloudTotal === 0 && localTotal > 0 && isCloudLive() && !alreadyMigrated) {
         await pushAllLocalToCloud(true);
+        localStorage.setItem("aeth_initial_cloud_migrated", "1");
         if (!silent) toast("Synced existing device data to MongoDB Atlas!");
       } else {
+        if (cloudTotal > 0) localStorage.setItem("aeth_initial_cloud_migrated", "1");
         // Pull authoritative live cloud state across all collections
         state.leads = Array.isArray(d.leads) ? d.leads : [];
         state.clients = Array.isArray(d.clients) ? d.clients : [];
@@ -541,6 +640,19 @@
         state.projects = Array.isArray(d.projects) ? d.projects : [];
         state.members = Array.isArray(d.members) ? d.members : [];
         state.admins = Array.isArray(d.admins) && d.admins.length ? d.admins : state.admins;
+        // Refresh active admin permissions/canDelete live if Owner edited their role
+        if (state.session && !state.session.isOwner) {
+          const me = state.admins.find((a) => a.id === state.session.id);
+          if (me) {
+            state.session.permissions = me.permissions;
+            state.session.canDelete = Boolean(me.canDelete);
+            state.session.role = me.role;
+            state.session.name = me.name;
+            sessionStorage.setItem(KEYS.session, JSON.stringify(state.session));
+            $("active-admin-role").textContent = me.role;
+            $("active-admin-name").textContent = me.name;
+          }
+        }
         state.audit = Array.isArray(d.audit) ? d.audit : [];
         state.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
 
@@ -672,30 +784,48 @@
   }
 
   // =========================================================
-  // FINANCIAL CALCULATIONS (Based on Clients + Finance Ledger)
+  // FINANCIAL CALCULATIONS (Investor-Grade Double-Entry Exact)
   // =========================================================
   function computeMetrics() {
-    const totalContractValue = state.clients.reduce((s, c) => s + (Number(c.projectCost) || 0), 0);
-    const totalClientPaid = state.clients.reduce((s, c) => s + (Number(c.amountPaid) || 0), 0);
-    const totalClientPending = Math.max(0, totalContractValue - totalClientPaid);
+    const totalContractValue = state.clients.reduce((s, c) => s + Math.max(0, Number(c.projectCost) || 0), 0);
+    const totalClientPaid = state.clients.reduce((s, c) => s + Math.max(0, Number(c.amountPaid) || 0), 0);
+    // Per-client pending prevents one overpaid client from hiding another client's unpaid balance
+    const totalClientPending = state.clients.reduce(
+      (s, c) => s + Math.max(0, (Number(c.projectCost) || 0) - (Number(c.amountPaid) || 0)),
+      0
+    );
 
-    const ledgerIncome = state.finance.filter((f) => f.type === "Income").reduce((s, f) => s + (Number(f.amount) || 0), 0);
-    const ledgerExpense = state.finance.filter((f) => f.type === "Expense").reduce((s, f) => s + (Number(f.amount) || 0), 0);
+    const ledgerClientIncome = state.finance
+      .filter((f) => f.type === "Income" && f.category === "Client Payment")
+      .reduce((s, f) => s + Math.max(0, Number(f.amount) || 0), 0);
+    const otherIncome = state.finance
+      .filter((f) => f.type === "Income" && f.category !== "Client Payment")
+      .reduce((s, f) => s + Math.max(0, Number(f.amount) || 0), 0);
+    const ledgerIncome = ledgerClientIncome + otherIncome;
+    const ledgerExpense = state.finance
+      .filter((f) => f.type === "Expense")
+      .reduce((s, f) => s + Math.max(0, Number(f.amount) || 0), 0);
 
-    // Collected revenue avoids double counting if client payments are logged in ledger
-    const collectedRevenue = Math.max(totalClientPaid, ledgerIncome);
+    // Exact cash-in avoids double-counting client payments while always preserving non-client income
+    const collectedRevenue = Math.max(totalClientPaid, ledgerClientIncome) + otherIncome;
     const netProfit = collectedRevenue - ledgerExpense;
-    const profitMargin = collectedRevenue > 0 ? Math.round((netProfit / collectedRevenue) * 100) : 0;
+    const profitMargin = collectedRevenue > 0 ? Math.round((netProfit / collectedRevenue) * 1000) / 10 : 0;
+    const reconciliationDiff = Math.round(totalClientPaid - ledgerClientIncome);
+    const monthlyPayroll = state.members.reduce((s, m) => s + Math.max(0, Number(m.stipend) || 0), 0);
 
     return {
       totalContractValue,
       totalClientPaid,
       totalClientPending,
+      ledgerClientIncome,
+      otherIncome,
       ledgerIncome,
       ledgerExpense,
       collectedRevenue,
       netProfit,
-      profitMargin
+      profitMargin,
+      reconciliationDiff,
+      monthlyPayroll
     };
   }
 
@@ -708,10 +838,10 @@
     const activeClients = state.clients.filter((c) => c.status !== "Completed").length;
 
     const kpis = [
-      { label: "Total Revenue (Contracts)", val: money(m.totalContractValue), sub: `${state.clients.length} total clients`, icon: "trending-up", color: "text-blue-700", bg: "bg-blue-100" },
-      { label: "Collected Payments", val: money(m.collectedRevenue), sub: `Pending: ${money(m.totalClientPending)}`, icon: "indian-rupee", color: "text-emerald-700", bg: "bg-emerald-100" },
-      { label: "Total Expenses", val: money(m.ledgerExpense), sub: "From Finance Ledger", icon: "credit-card", color: "text-rose-700", bg: "bg-rose-100" },
-      { label: "Net Profit", val: money(m.netProfit), sub: `${m.profitMargin}% margin`, icon: "pie-chart", color: m.netProfit >= 0 ? "text-indigo-700" : "text-rose-700", bg: "bg-indigo-100" },
+      { label: "Contract Revenue", val: money(m.totalContractValue), sub: `${state.clients.length} total clients`, icon: "trending-up", color: "text-blue-700", bg: "bg-blue-100" },
+      { label: "Total Cash-In", val: money(m.collectedRevenue), sub: `Pending: ${money(m.totalClientPending)}${m.otherIncome > 0 ? ` • Other: ${money(m.otherIncome)}` : ""}`, icon: "indian-rupee", color: "text-emerald-700", bg: "bg-emerald-100" },
+      { label: "Total Expenses", val: money(m.ledgerExpense), sub: `Payroll est: ${money(m.monthlyPayroll)}/mo`, icon: "credit-card", color: "text-rose-700", bg: "bg-rose-100" },
+      { label: "Net Profit", val: money(m.netProfit), sub: `${m.profitMargin}% margin • ${m.reconciliationDiff === 0 ? "Books Matched ✓" : `Diff ${money(Math.abs(m.reconciliationDiff))}`}`, icon: "pie-chart", color: m.netProfit >= 0 ? "text-indigo-700" : "text-rose-700", bg: "bg-indigo-100" },
       { label: "New Website Leads", val: String(newLeadsCount), sub: `${state.leads.length} total inquiries`, icon: "inbox", color: "text-amber-700", bg: "bg-amber-100" },
       { label: "Active Clients", val: String(activeClients), sub: `${state.clients.length - activeClients} completed`, icon: "briefcase", color: "text-cyan-700", bg: "bg-cyan-100" },
       { label: "Active Projects", val: String(state.projects.filter((p) => p.stage !== "Delivered").length), sub: `${state.projects.length} tracked`, icon: "layers", color: "text-violet-700", bg: "bg-violet-100" },
@@ -897,7 +1027,7 @@
               ${waPhone ? `<a href="https://wa.me/${waPhone.length === 10 ? "91" + waPhone : waPhone}" target="_blank" class="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="WhatsApp"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i></a>` : ""}
               <button class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10.5px] font-bold" data-lead-convert="${esc(l.id)}" title="Convert to Client">→ Client</button>
               <button class="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200" data-lead-edit="${esc(l.id)}" title="Edit / Notes"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
-              <button class="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" data-lead-del="${esc(l.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" data-lead-del="${esc(l.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
             </div>
           </td>
         </tr>`;
@@ -927,15 +1057,17 @@
     });
     document.querySelectorAll("[data-lead-del]").forEach((btn) => {
       btn.onclick = async () => {
+        if (!canDelete()) return toast("Delete permission disabled.", "err");
         const id = btn.dataset.leadDel;
         const lead = state.leads.find((x) => x.id === id);
-        if (!lead || !confirm(`Delete lead "${lead.name}"?`)) return;
+        if (!lead || !confirm(`Permanently delete lead "${lead.name}"?`)) return;
+        const delRes = await deleteCloudItem("leads", id);
+        if (!delRes.ok) return toast(delRes.message || "Could not delete lead.", "err");
         state.leads = state.leads.filter((x) => x.id !== id);
-        writeJson(KEYS.leads, state.leads);
+        writeJson(KEYS.leads, state.leads, true);
         logAudit("LEADS", "DELETE", `Deleted lead "${lead.name}" (${lead.company})`);
-        await deleteServerLead(id);
         renderCurrentSection();
-        toast("Lead removed.");
+        toast("Lead permanently deleted.");
       };
     });
     if (window.lucide) lucide.createIcons();
@@ -1081,7 +1213,7 @@
               <button class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10.5px] font-bold" data-client-pay="${esc(c.id)}" title="Record Payment">+ Pay</button>
               <button class="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100" data-client-pdf="${esc(c.id)}" title="Client Invoice PDF"><i data-lucide="file-text" class="w-3.5 h-3.5"></i></button>
               <button class="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200" data-client-edit="${esc(c.id)}" title="Edit"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
-              <button class="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" data-client-del="${esc(c.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" data-client-del="${esc(c.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
             </div>
           </td>
         </tr>`;
@@ -1091,15 +1223,18 @@
     document.querySelectorAll("[data-client-pay]").forEach((b) => b.onclick = () => openRecordPaymentModal(b.dataset.clientPay));
     document.querySelectorAll("[data-client-pdf]").forEach((b) => b.onclick = () => exportSingleClientPdf(b.dataset.clientPdf));
     document.querySelectorAll("[data-client-edit]").forEach((b) => b.onclick = () => openClientModal(state.clients.find((x) => x.id === b.dataset.clientEdit)));
-    document.querySelectorAll("[data-client-del]").forEach((b) => b.onclick = () => {
+    document.querySelectorAll("[data-client-del]").forEach((b) => b.onclick = async () => {
+      if (!canDelete()) return toast("Delete permission disabled.", "err");
       const id = b.dataset.clientDel;
       const c = state.clients.find((x) => x.id === id);
-      if (!c || !confirm(`Delete client "${c.company}"?`)) return;
+      if (!c || !confirm(`Permanently delete client "${c.company}"?`)) return;
+      const delRes = await deleteCloudItem("clients", id);
+      if (!delRes.ok) return toast(delRes.message || "Could not delete client.", "err");
       state.clients = state.clients.filter((x) => x.id !== id);
-      writeJson(KEYS.clients, state.clients);
+      writeJson(KEYS.clients, state.clients, true);
       logAudit("CLIENTS", "DELETE", `Deleted client "${c.company}" (${c.projectTitle})`);
       renderCurrentSection();
-      toast("Client deleted.");
+      toast("Client permanently deleted.");
     });
     if (window.lucide) lucide.createIcons();
   }
@@ -1142,7 +1277,26 @@
         obj.amountPaid = Number(obj.amountPaid) || 0;
 
         if (editing) {
+          const prevPaid = Number(existing.amountPaid) || 0;
+          const delta = obj.amountPaid - prevPaid;
           Object.assign(existing, obj, { updatedAt: nowIso() });
+          if (delta > 0) {
+            state.finance.unshift({
+              id: uid("FIN"), type: "Income", category: "Client Payment",
+              description: `${obj.company} — ${obj.projectTitle} (Payment Adjustment)`,
+              amount: delta, mode: "UPI / Bank", reference: existing.id, clientId: existing.id,
+              date: dateOnly(), createdAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
+            });
+            writeJson(KEYS.finance, state.finance);
+          } else if (delta < 0) {
+            state.finance.unshift({
+              id: uid("FIN"), type: "Expense", category: "Miscellaneous",
+              description: `${obj.company} — Payment Adjustment / Refund`,
+              amount: Math.abs(delta), mode: "UPI / Bank", reference: existing.id, clientId: existing.id,
+              date: dateOnly(), createdAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
+            });
+            writeJson(KEYS.finance, state.finance);
+          }
           logAudit("CLIENTS", "UPDATE", `Updated client "${obj.company}" (Cost: ${money(obj.projectCost)}, Paid: ${money(obj.amountPaid)})`);
         } else {
           const item = { id: uid("CL"), ...obj, createdAt: nowIso(), updatedAt: nowIso(), addedBy: state.session.name };
@@ -1151,7 +1305,7 @@
             state.finance.unshift({
               id: uid("FIN"), type: "Income", category: "Client Payment",
               description: `${obj.company} — ${obj.projectTitle} (Initial)`,
-              amount: obj.amountPaid, mode: "UPI / Bank", reference: item.id,
+              amount: obj.amountPaid, mode: "UPI / Bank", reference: item.id, clientId: item.id,
               date: obj.startDate || dateOnly(), createdAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
             });
             writeJson(KEYS.finance, state.finance);
@@ -1222,14 +1376,15 @@
   function renderFinance() {
     const m = computeMetrics();
     $("finance-summary-strip").innerHTML = [
-      ["Total Income (Ledger)", money(m.ledgerIncome), "text-emerald-700"],
-      ["Total Expenses", money(m.ledgerExpense), "text-rose-700"],
-      ["Net Balance / Profit", money(m.netProfit), m.netProfit >= 0 ? "text-blue-700" : "text-rose-700"],
-      ["Client Receivables", money(m.totalClientPending), "text-amber-700"]
-    ].map(([l, v, cls]) => `
+      ["Total Cash-In (Income)", money(m.collectedRevenue), "text-emerald-700", m.otherIncome > 0 ? `Clients: ${money(m.ledgerClientIncome)} • Other: ${money(m.otherIncome)}` : `Client Payments: ${money(m.ledgerClientIncome)}`],
+      ["Total Expenses", money(m.ledgerExpense), "text-rose-700", `Est. Payroll: ${money(m.monthlyPayroll)}/mo`],
+      ["Net Profit / Balance", money(m.netProfit), m.netProfit >= 0 ? "text-blue-700" : "text-rose-700", `Profit Margin: ${m.profitMargin}%`],
+      ["Pending Receivables", money(m.totalClientPending), "text-amber-700", m.reconciliationDiff === 0 ? "✓ Books Reconciled" : `⚠ Gap: ${money(Math.abs(m.reconciliationDiff))}`]
+    ].map(([l, v, cls, sub]) => `
       <div class="glass-card-admin p-4">
         <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${l}</div>
         <div class="text-xl font-extrabold ${cls} mt-1">${v}</div>
+        <div class="text-[10.5px] font-semibold text-slate-500 mt-0.5">${sub}</div>
       </div>
     `).join("");
 
@@ -1255,7 +1410,7 @@
           <td>
             <div class="flex items-center gap-1.5">
               <button class="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200" data-fin-edit="${esc(f.id)}"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
-              <button class="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" data-fin-del="${esc(f.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100" data-fin-del="${esc(f.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
             </div>
           </td>
         </tr>
@@ -1263,15 +1418,18 @@
       : `<tr><td colspan="8" class="text-center py-10 text-slate-400">No financial entries yet. Add income or expense entries to track profit &amp; cashflow.</td></tr>`;
 
     document.querySelectorAll("[data-fin-edit]").forEach((b) => b.onclick = () => openFinanceModal(state.finance.find((x) => x.id === b.dataset.finEdit)));
-    document.querySelectorAll("[data-fin-del]").forEach((b) => b.onclick = () => {
+    document.querySelectorAll("[data-fin-del]").forEach((b) => b.onclick = async () => {
+      if (!canDelete()) return toast("Delete permission disabled.", "err");
       const id = b.dataset.finDel;
       const f = state.finance.find((x) => x.id === id);
-      if (!f || !confirm("Delete this finance entry?")) return;
+      if (!f || !confirm("Permanently delete this finance entry?")) return;
+      const delRes = await deleteCloudItem("finance", id);
+      if (!delRes.ok) return toast(delRes.message || "Could not delete entry.", "err");
       state.finance = state.finance.filter((x) => x.id !== id);
-      writeJson(KEYS.finance, state.finance);
+      writeJson(KEYS.finance, state.finance, true);
       logAudit("FINANCE", "DELETE", `Deleted ${f.type} entry: ${f.category} (${money(f.amount)})`);
       renderCurrentSection();
-      toast("Entry deleted.");
+      toast("Finance entry permanently deleted.");
     });
     if (window.lucide) lucide.createIcons();
   }
@@ -1358,7 +1516,7 @@
             </div>
             <div class="flex items-center gap-1.5">
               <button class="p-1.5 rounded-lg bg-slate-100 text-slate-700" data-proj-edit="${esc(p.id)}"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
-              <button class="p-1.5 rounded-lg bg-rose-50 text-rose-700" data-proj-del="${esc(p.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 text-rose-700" data-proj-del="${esc(p.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
             </div>
           </div>
         </div>
@@ -1366,14 +1524,18 @@
       : `<div class="col-span-full glass-card-admin p-10 text-center text-slate-400 text-xs">No engineering projects added yet. Click "+ Add Project" to track desk progress.</div>`;
 
     document.querySelectorAll("[data-proj-edit]").forEach((b) => b.onclick = () => openProjectModal(state.projects.find((x) => x.id === b.dataset.projEdit)));
-    document.querySelectorAll("[data-proj-del]").forEach((b) => b.onclick = () => {
+    document.querySelectorAll("[data-proj-del]").forEach((b) => b.onclick = async () => {
+      if (!canDelete()) return toast("Delete permission disabled.", "err");
       const id = b.dataset.projDel;
       const p = state.projects.find((x) => x.id === id);
-      if (!p || !confirm(`Delete project "${p.title}"?`)) return;
+      if (!p || !confirm(`Permanently delete project "${p.title}"?`)) return;
+      const delRes = await deleteCloudItem("projects", id);
+      if (!delRes.ok) return toast(delRes.message || "Could not delete project.", "err");
       state.projects = state.projects.filter((x) => x.id !== id);
-      writeJson(KEYS.projects, state.projects);
+      writeJson(KEYS.projects, state.projects, true);
       logAudit("PROJECTS", "DELETE", `Deleted project "${p.title}"`);
       renderCurrentSection();
+      toast("Project permanently deleted.");
     });
     if (window.lucide) lucide.createIcons();
   }
@@ -1471,7 +1633,7 @@
             <span class="text-[10px] font-mono text-slate-400">Added ${formatIST(mb.createdAt)}</span>
             <div class="flex items-center gap-1.5">
               <button class="p-1.5 rounded-lg bg-slate-100 text-slate-700" data-mb-edit="${esc(mb.id)}"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
-              <button class="p-1.5 rounded-lg bg-rose-50 text-rose-700" data-mb-del="${esc(mb.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 text-rose-700" data-mb-del="${esc(mb.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
             </div>
           </div>
         </div>`;
@@ -1488,15 +1650,18 @@
     });
     document.querySelectorAll("[data-mb-edit]").forEach((b) => b.onclick = () => openMemberModal(state.members.find((x) => x.id === b.dataset.mbEdit)));
     document.querySelectorAll("[data-mb-del]").forEach((b) => b.onclick = async () => {
+      if (!canDelete()) return toast("Delete permission disabled.", "err");
       const id = b.dataset.mbDel;
       const mb = state.members.find((x) => x.id === id);
-      if (!mb || !confirm(`Remove member "${mb.name}"?`)) return;
+      if (!mb || !confirm(`Permanently remove member "${mb.name}"?`)) return;
+      const delRes = await deleteCloudItem("members", id);
+      if (!delRes.ok) return toast(delRes.message || "Could not remove member.", "err");
       state.members = state.members.filter((x) => x.id !== id);
-      writeJson(KEYS.members, state.members);
+      writeJson(KEYS.members, state.members, true);
       await deleteResumeFile(id);
       logAudit("MEMBERS", "DELETE", `Removed team member "${mb.name}" (${mb.role})`);
       renderCurrentSection();
-      toast("Member removed.");
+      toast("Member permanently removed.");
     });
     if (window.lucide) lucide.createIcons();
   }
@@ -1587,10 +1752,14 @@
           </div>
           ${a.locked
             ? `<span class="badge bg-amber-100 text-amber-800 border border-amber-300"><i data-lucide="lock" class="w-3 h-3"></i> LOCKED</span>`
-            : `<button class="btn-danger" data-adm-del="${esc(a.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remove</button>`}
+            : `<div class="flex items-center gap-1.5 shrink-0">
+                 <button class="btn-secondary !py-1.5 !px-2.5 !text-[11px]" data-adm-edit="${esc(a.id)}"><i data-lucide="edit-3" class="w-3.5 h-3.5 text-blue-600"></i> Edit</button>
+                 ${canDelete() ? `<button class="btn-danger" data-adm-del="${esc(a.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Remove</button>` : ""}
+               </div>`}
         </div>
         <div class="text-xs text-slate-600 space-y-1">
           <div><strong>Login Mode:</strong> Instant Email &amp; Password (Multi-Device)</div>
+          <div><strong>Delete Permission:</strong> ${a.locked || a.canDelete ? `<span class="badge bg-emerald-100 text-emerald-800 border border-emerald-200">Delete Allowed</span>` : `<span class="badge bg-slate-100 text-slate-700 border border-slate-200">Delete Blocked</span>`}</div>
           <div><strong>Email Hash / Ref:</strong> <span class="font-mono text-[10.5px]">${esc(a.emailLabel || a.emailHash.slice(0, 14) + "…")}</span></div>
           <div><strong>Added:</strong> ${formatIST(a.createdAt)}</div>
         </div>
@@ -1601,8 +1770,19 @@
       </div>`;
     }).join("");
 
+    document.querySelectorAll("[data-adm-edit]").forEach((b) => {
+      b.onclick = () => {
+        const target = state.admins.find((x) => x.id === b.dataset.admEdit);
+        if (!target || target.locked || target.isOwner) {
+          return toast("Primary Owner account is permanently locked.", "err");
+        }
+        openAdminFormModal(target);
+      };
+    });
+
     document.querySelectorAll("[data-adm-del]").forEach((b) => {
       b.onclick = async () => {
+        if (!canDelete()) return toast("Delete permission disabled.", "err");
         const id = b.dataset.admDel;
         const target = state.admins.find((x) => x.id === id);
         if (!target) return;
@@ -1610,7 +1790,10 @@
           toast("Owner account is permanently locked.", "err");
           return;
         }
-        if (!confirm(`Delete admin "${target.name}" (${target.role})?`)) return;
+        if (!confirm(`Permanently delete admin "${target.name}" (${target.role})?`)) return;
+        state.syncVersion += 1;
+        state.inFlightWrites += 1;
+        state.lastWriteAt = Date.now();
         try {
           const res = await fetch("/api/store", {
             method: "POST",
@@ -1621,59 +1804,73 @@
             body: JSON.stringify({ action: "delete_admin", id })
           });
           const json = await res.json().catch(() => ({}));
-          if (res.ok && json.ok && Array.isArray(json.admins)) {
-            state.admins = json.admins;
-          } else {
-            state.admins = state.admins.filter((x) => x.id !== id);
+          if (!res.ok || !json.ok) {
+            toast(json.message || "Could not remove admin.", "err");
+            return;
           }
+          state.admins = Array.isArray(json.admins) ? json.admins : state.admins.filter((x) => x.id !== id);
         } catch {
-          state.admins = state.admins.filter((x) => x.id !== id);
+          toast("Network error deleting admin.", "err");
+          return;
+        } finally {
+          state.inFlightWrites = Math.max(0, state.inFlightWrites - 1);
+          state.lastWriteAt = Date.now();
         }
         writeJson(KEYS.admins, state.admins, true);
         logAudit("ADMINS", "DELETE", `Removed admin "${target.name}" (${target.role})`);
         renderCurrentSection();
-        toast("Admin account removed across all devices.");
+        toast("Admin account permanently removed across all devices.");
       };
     });
     if (window.lucide) lucide.createIcons();
   }
 
   function openAddAdminModal() {
-    openModal("Add New Admin & Role", `
+    openAdminFormModal(null);
+  }
+
+  function openAdminFormModal(existing = null) {
+    const a = existing || {};
+    const editing = Boolean(existing);
+    const presetRoles = ["Project Manager", "Finance Manager", "HR / Team Lead", "Sales / Leads Manager", "Developer Admin"];
+    const isPreset = editing && presetRoles.includes(a.role);
+    const currentPerms = Array.isArray(a.permissions) ? a.permissions : PERMISSION_LIST.filter((p) => p.id !== "admins").map((p) => p.id);
+
+    openModal(editing ? `Edit Admin — ${a.name}` : "Add New Admin & Role", `
       <form id="modal-adm-form" class="space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><label class="block text-xs font-bold mb-1">Full Name *</label><input name="name" required class="input-admin" placeholder="Enter full name"></div>
-          <div><label class="block text-xs font-bold mb-1">Email Address *</label><input name="email" type="email" required class="input-admin" placeholder="Enter email address"></div>
-          <div><label class="block text-xs font-bold mb-1">Password *</label><input name="password" type="password" required minlength="6" class="input-admin" placeholder="Enter password" autocomplete="new-password"></div>
+          <div><label class="block text-xs font-bold mb-1">Full Name *</label><input name="name" required class="input-admin" value="${esc(a.name || "")}" placeholder="Enter full name"></div>
+          <div><label class="block text-xs font-bold mb-1">Email Address ${editing ? "(leave blank to keep)" : "*"}</label><input name="email" type="email" ${editing ? "" : "required"} class="input-admin" placeholder="${editing ? "Keep current email" : "Enter email address"}"></div>
+          <div><label class="block text-xs font-bold mb-1">${editing ? "New Password (optional)" : "Password *"}</label><input name="password" type="password" ${editing ? "" : "required"} minlength="6" class="input-admin" placeholder="${editing ? "Leave blank to keep current" : "Enter password"}" autocomplete="new-password"></div>
           <div><label class="block text-xs font-bold mb-1">Select Preset Role</label>
             <select name="presetRole" id="adm-preset-role" class="input-admin">
-              <option value="Project Manager">Project Manager</option>
-              <option value="Finance Manager">Finance Manager</option>
-              <option value="HR / Team Lead">HR / Team Lead</option>
-              <option value="Sales / Leads Manager">Sales / Leads Manager</option>
-              <option value="Developer Admin">Developer Admin</option>
-              <option value="Custom">Custom Role (Enter Below)</option>
+              ${presetRoles.map((r) => `<option value="${r}" ${(editing ? (isPreset && a.role === r) : r === "Project Manager") ? "selected" : ""}>${r}</option>`).join("")}
+              <option value="Custom" ${editing && !isPreset ? "selected" : ""}>Custom Role (Enter Below)</option>
             </select>
           </div>
         </div>
         <div>
           <label class="block text-xs font-bold mb-1">Custom Role Title (Optional / Space for Exact Role)</label>
-          <input name="customRole" class="input-admin" placeholder="Enter custom role title">
+          <input name="customRole" class="input-admin" value="${editing && !isPreset ? esc(a.role || "") : ""}" placeholder="Enter custom role title">
         </div>
         <div>
           <label class="block text-xs font-bold mb-1.5">Allowed Sections / Permissions</label>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
             ${PERMISSION_LIST.filter((p) => p.id !== "admins").map((p) => `
               <label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 text-xs font-semibold cursor-pointer">
-                <input type="checkbox" name="perm" value="${p.id}" checked class="accent-blue-600">
+                <input type="checkbox" name="perm" value="${p.id}" ${currentPerms.includes(p.id) ? "checked" : ""} class="accent-blue-600">
                 <span>${p.label}</span>
               </label>
             `).join("")}
           </div>
         </div>
+        <label class="flex items-center gap-2.5 p-3 rounded-xl bg-rose-50/80 border border-rose-200 text-xs font-bold text-rose-900 cursor-pointer">
+          <input type="checkbox" name="canDelete" ${a.canDelete ? "checked" : ""} class="w-4 h-4 accent-rose-600 rounded">
+          <span>Allow this admin to permanently DELETE records (Leads, Clients, Finance, Projects, Members)</span>
+        </label>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" class="btn-secondary" id="m-cancel">Cancel</button>
-          <button type="submit" class="btn-primary">Create Admin Account</button>
+          <button type="submit" class="btn-primary">${editing ? "Save Admin Changes" : "Create Admin Account"}</button>
         </div>
       </form>
     `, (body) => {
@@ -1682,37 +1879,32 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         const name = String(fd.get("name")).trim();
-        const email = String(fd.get("email")).trim().toLowerCase();
-        const password = String(fd.get("password"));
+        const email = String(fd.get("email") || "").trim().toLowerCase();
+        const password = String(fd.get("password") || "");
         const customRole = String(fd.get("customRole") || "").trim();
         const presetRole = String(fd.get("presetRole"));
         const role = customRole || (presetRole === "Custom" ? "Admin" : presetRole);
         const permissions = fd.getAll("perm");
+        const allowDelete = fd.get("canDelete") === "on";
 
-        const newId = uid("ADM");
+        state.syncVersion += 1;
+        state.inFlightWrites += 1;
+        state.lastWriteAt = Date.now();
         try {
+          const payload = editing
+            ? { action: "update_admin", admin: { id: a.id, name, email, password, role, permissions: permissions.length ? permissions : ["dashboard"], canDelete: allowDelete } }
+            : { action: "create_admin", admin: { id: uid("ADM"), name, email, password, role, permissions: permissions.length ? permissions : ["dashboard"], canDelete: allowDelete, createdAt: nowIso() } };
           const res = await fetch("/api/store", {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${state.session.sessionToken}`
             },
-            body: JSON.stringify({
-              action: "create_admin",
-              admin: {
-                id: newId,
-                name,
-                email,
-                password,
-                role,
-                permissions: permissions.length ? permissions : ["dashboard"],
-                createdAt: nowIso()
-              }
-            })
+            body: JSON.stringify(payload)
           });
           const json = await res.json().catch(() => ({}));
           if (!res.ok || !json.ok) {
-            toast(json.message || "Could not create admin.", "err");
+            toast(json.message || `Could not ${editing ? "update" : "create"} admin.`, "err");
             return;
           }
           if (Array.isArray(json.admins)) {
@@ -1720,13 +1912,16 @@
             writeJson(KEYS.admins, state.admins, true);
           }
         } catch {
-          toast("Network error creating admin.", "err");
+          toast("Network error saving admin.", "err");
           return;
+        } finally {
+          state.inFlightWrites = Math.max(0, state.inFlightWrites - 1);
+          state.lastWriteAt = Date.now();
         }
-        logAudit("ADMINS", "CREATE", `Added admin "${name}" with role "${role}"`);
+        logAudit("ADMINS", editing ? "UPDATE" : "CREATE", `${editing ? "Updated" : "Added"} admin "${name}" (${role}, Delete: ${allowDelete ? "Allowed" : "Blocked"})`);
         closeModal();
         renderCurrentSection();
-        toast("Admin added! They can now log in immediately on any device.");
+        toast(editing ? "Admin updated across all devices!" : "Admin added! They can now log in immediately on any device.");
       };
     });
   }
@@ -1918,12 +2113,20 @@
     const m = computeMetrics();
     const { doc, startY } = createPdfDoc("Executive Business Summary", [
       ["Contract Revenue", pdfMoney(m.totalContractValue)],
-      ["Collected", pdfMoney(m.collectedRevenue)],
+      ["Total Cash-In", pdfMoney(m.collectedRevenue)],
       ["Expenses", pdfMoney(m.ledgerExpense)],
-      ["Net Profit", pdfMoney(m.netProfit)]
+      ["Net Profit", `${pdfMoney(m.netProfit)} (${m.profitMargin}%)`]
     ]);
+    doc.setFontSize(8);
+    doc.setTextColor(m.reconciliationDiff === 0 ? 5 : 180, m.reconciliationDiff === 0 ? 150 : 83, m.reconciliationDiff === 0 ? 105 : 9);
+    doc.text(
+      m.reconciliationDiff === 0
+        ? `Books Status: Reconciled (Client Paid: ${pdfMoney(m.totalClientPaid)} = Ledger Client Income: ${pdfMoney(m.ledgerClientIncome)} | Other Income: ${pdfMoney(m.otherIncome)} | Per-Client Pending: ${pdfMoney(m.totalClientPending)})`
+        : `Books Notice: Variance of ${pdfMoney(Math.abs(m.reconciliationDiff))} between Client Paid (${pdfMoney(m.totalClientPaid)}) and Finance Ledger (${pdfMoney(m.ledgerClientIncome)})`,
+      14, startY
+    );
     doc.autoTable({
-      startY,
+      startY: startY + 5,
       head: [["Client", "Project", "Cost", "Paid", "Due", "Status"]],
       body: state.clients.map((c) => [
         c.company, c.projectTitle, pdfMoney(c.projectCost), pdfMoney(c.amountPaid),
@@ -2006,13 +2209,16 @@
   function exportFinancePdf() {
     const m = computeMetrics();
     const { doc, startY } = createPdfDoc("Official Finance Statement", [
-      ["Income", pdfMoney(m.ledgerIncome)],
+      ["Total Cash-In", pdfMoney(m.collectedRevenue)],
       ["Expenses", pdfMoney(m.ledgerExpense)],
-      ["Net Profit", pdfMoney(m.netProfit)],
+      ["Net Profit", `${pdfMoney(m.netProfit)} (${m.profitMargin}%)`],
       ["Receivables", pdfMoney(m.totalClientPending)]
     ]);
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`Breakdown — Client Payments: ${pdfMoney(m.ledgerClientIncome)}  |  Other Income: ${pdfMoney(m.otherIncome)}  |  Monthly Payroll Est: ${pdfMoney(m.monthlyPayroll)}  |  Books: ${m.reconciliationDiff === 0 ? "Reconciled" : `Diff ${pdfMoney(Math.abs(m.reconciliationDiff))}`}`, 14, startY);
     doc.autoTable({
-      startY,
+      startY: startY + 5,
       head: [["Date", "Type", "Category", "Description", "Mode", "Amount", "Logged By"]],
       body: state.finance.map((f) => [
         f.date || dateOnly(f.createdAt), f.type, f.category, f.description,

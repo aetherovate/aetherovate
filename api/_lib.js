@@ -297,6 +297,33 @@ async function deleteResumeDoc(memberId) {
   return "ephemeral_tmp";
 }
 
+async function upsertDoc(name, item) {
+  const id = String(item.id || `${name}-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
+  const doc = { ...item, id };
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    await db.collection(name).replaceOne({ _id: id }, { ...doc, _id: id }, { upsert: true });
+    return { doc, storage: "mongodb" };
+  }
+  const { data: list } = await getCollection(name, []);
+  const next = [doc, ...(Array.isArray(list) ? list.filter((x) => x.id !== id) : [])].slice(0, 1000);
+  const storage = await setCollection(name, next);
+  return { doc, storage };
+}
+
+async function deleteDoc(name, id) {
+  const cleanId = String(id || "");
+  if (!cleanId) return getStorageMode();
+  if (getMongoUri()) {
+    const db = await getMongoDb();
+    await db.collection(name).deleteOne({ _id: cleanId });
+    return "mongodb";
+  }
+  const { data: list } = await getCollection(name, []);
+  const next = (Array.isArray(list) ? list : []).filter((x) => x.id !== cleanId);
+  return setCollection(name, next);
+}
+
 async function getStoredLeads() {
   const res = await getCollection("leads", []);
   return { leads: Array.isArray(res.data) ? res.data : [], storage: res.storage };
@@ -314,6 +341,7 @@ function getOwnerMeta() {
     passwordHash: process.env.OWNER_PASSWORD ? sha256(`${SALT}:${process.env.OWNER_PASSWORD}`) : OWNER_PASS_HASH,
     role: "Super Admin (Owner)",
     permissions: ["dashboard", "leads", "clients", "finance", "projects", "members", "admins", "audit", "settings"],
+    canDelete: true,
     isOwner: true,
     locked: true,
     createdAt: "2026-01-01T00:00:00.000Z"
@@ -365,6 +393,8 @@ module.exports = {
   getStorageMode,
   getCollection,
   setCollection,
+  upsertDoc,
+  deleteDoc,
   appendAuditDoc,
   saveResumeDoc,
   getResumeDoc,

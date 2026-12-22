@@ -225,12 +225,18 @@
 
     if (window.location.protocol !== "file:") {
       try {
-        await fetch("/api/leads", {
+        const res = await fetch("/api/leads", {
           method: "POST",
+          keepalive: true,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(leadRecord)
         });
-      } catch (err) {}
+        if (!res.ok) {
+          console.warn("Lead sync HTTP error:", res.status);
+        }
+      } catch (err) {
+        console.warn("Lead sync failed:", err);
+      }
     }
 
     return leadRecord;
@@ -238,6 +244,9 @@
 
   async function submitLead({ form, alertBox, submitBtn, data, openWhatsapp = true }) {
     const links = buildLinks(data);
+
+    // Fire MongoDB lead save immediately BEFORE opening WhatsApp app on mobile
+    const leadPromise = saveLeadToAdmin(data);
 
     // Trigger WhatsApp synchronously inside user gesture so popup blockers allow it
     if (openWhatsapp) {
@@ -255,7 +264,7 @@
         sendEmail(data),
         sendNtfyPush(data),
         sendCallMeBotWhatsapp(links.whatsappText),
-        saveLeadToAdmin(data)
+        leadPromise
       ]);
       renderStatus(alertBox, emailState, pushState, data, links, openWhatsapp);
       if (emailState.ok && form) form.reset();

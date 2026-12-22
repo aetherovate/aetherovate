@@ -34,6 +34,7 @@ module.exports = async function handler(req, res) {
       email,
       role: owner.role,
       permissions: owner.permissions,
+      canDelete: true,
       isOwner: true,
       locked: true
     };
@@ -43,6 +44,7 @@ module.exports = async function handler(req, res) {
       email: admin.email,
       role: admin.role,
       isOwner: true,
+      canDelete: true,
       permissions: admin.permissions,
       authenticated: true,
       iat: Date.now(),
@@ -81,6 +83,7 @@ module.exports = async function handler(req, res) {
     email,
     role: found.role || "Admin",
     permissions: Array.isArray(found.permissions) ? found.permissions : ["dashboard", "leads"],
+    canDelete: Boolean(found.canDelete),
     isOwner: false,
     locked: false
   };
@@ -91,6 +94,7 @@ module.exports = async function handler(req, res) {
     email: admin.email,
     role: admin.role,
     isOwner: false,
+    canDelete: Boolean(found.canDelete),
     permissions: admin.permissions,
     authenticated: true,
     iat: Date.now(),
