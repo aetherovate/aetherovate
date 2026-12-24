@@ -1,8 +1,8 @@
-// Aetherovate Software Solutions - Precision Controller with Gmail & Business Model
+// Aetherovate Software Solutions - Precision Controller with Official Email & Business Model
 
-// ✉️ CONFIGURE YOUR GMAIL & MOBILE ALERT KEYS HERE:
-// All inquiries submitted from the website form route to this Gmail & WhatsApp mobile!
-const AETHEROVATE_GMAIL = "aetherovatesoftwaresolution@gmail.com";
+// ✉️ CONFIGURE YOUR OFFICIAL EMAIL & MOBILE ALERT KEYS HERE:
+// All inquiries submitted from the website form route to this email & WhatsApp mobile!
+const AETHEROVATE_GMAIL = "contact@aetherovate.in";
 const AETHEROVATE_WHATSAPP = "917607919233";
 
 // 1. LIVE CORPORATE FILM CHAPTERS

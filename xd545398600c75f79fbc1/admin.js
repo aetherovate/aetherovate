@@ -34,10 +34,10 @@
 
   const DEFAULT_SETTINGS = {
     company: "Aetherovate Software Solutions",
-    email: "aetherovatesoftwaresolution@gmail.com",
+    email: "contact@aetherovate.in",
     phone: "+91 76079 19233 / +91 73792 47197",
     address: "Lucknow, Uttar Pradesh, India",
-    website: "https://aetherovate.vercel.app"
+    website: "https://aetherovate.in"
   };
 
   const state = {

@@ -1,9 +1,9 @@
 // Shared Real-Time Lead Delivery Engine for Aetherovate Software Solutions
-// Handles Gmail (FormSubmit / Web3Forms), Instant Mobile Push (ntfy.sh), and WhatsApp (+91 76079 19233)
+// Handles Official Email (FormSubmit / Web3Forms), Instant Mobile Push (ntfy.sh), and WhatsApp (+91 76079 19233)
 
 (function (window) {
   const CONFIG = {
-    gmail: "aetherovatesoftwaresolution@gmail.com",
+    gmail: "contact@aetherovate.in",
     whatsappNumber: "917607919233",
     // Subscribe to this topic in the free "ntfy" mobile app (Android/iOS) for 1-second direct phone alerts
     ntfyTopic: "aetherovate-leads-7607919233",
@@ -81,7 +81,7 @@
       return {
         ok: false,
         reason: "file_protocol",
-        message: "Direct background Gmail API needs http://localhost (start.bat) or live HTTPS website."
+        message: "Direct background Email API needs http://localhost (start.bat) or live HTTPS website."
       };
     }
 
@@ -160,7 +160,7 @@
     if (emailState.ok) {
       alertBox.className = "p-4 rounded-xl text-xs font-medium text-center bg-emerald-50 text-emerald-900 border border-emerald-200 block";
       alertBox.innerHTML = `
-        <div class="font-extrabold text-sm mb-1">🎉 Inquiry Delivered to Gmail!</div>
+        <div class="font-extrabold text-sm mb-1">🎉 Inquiry Delivered to Email!</div>
         <div>Thank you, <strong>${data.name}</strong>! Details for <strong>${data.company}</strong> were sent to <code>${CONFIG.gmail}</code>. ${mobileNote}</div>
         ${actionButtons}
       `;
@@ -170,7 +170,7 @@
     if (emailState.reason === "needs_activation") {
       alertBox.className = "p-4 rounded-xl text-xs font-medium text-center bg-amber-50 text-amber-900 border border-amber-300 block";
       alertBox.innerHTML = `
-        <div class="font-extrabold text-sm mb-1">⚠️ 1-Time Gmail Verification Required</div>
+        <div class="font-extrabold text-sm mb-1">⚠️ 1-Time Email Verification Required</div>
         <div>FormSubmit sent a one-time activation link to <code>${CONFIG.gmail}</code> (check <strong>Inbox &amp; Spam</strong>). Click <strong>Activate Form</strong> once, and all future submissions will arrive automatically! ${mobileNote}</div>
         ${actionButtons}
       `;
@@ -179,7 +179,7 @@
 
     alertBox.className = "p-4 rounded-xl text-xs font-medium text-center bg-blue-50 text-slate-800 border border-blue-200 block";
     alertBox.innerHTML = `
-      <div class="font-extrabold text-sm mb-1">${pushState && pushState.sent ? "🔔 Mobile Alert Sent — Finish Email Below" : "📲 Complete Delivery via WhatsApp or Gmail"}</div>
+      <div class="font-extrabold text-sm mb-1">${pushState && pushState.sent ? "🔔 Mobile Alert Sent — Finish Email Below" : "📲 Complete Delivery via WhatsApp or Email"}</div>
       <div>${emailState.message || "Background email delivery needs an active HTTP/HTTPS origin."} ${mobileNote}</div>
       ${actionButtons}
     `;
