@@ -7,7 +7,7 @@ const AETHEROVATE_WHATSAPP = "917607919233";
 
 // 1. LIVE CORPORATE FILM CHAPTERS
 const videoScenes = [
-  { id: 1, start: 0, end: 1.5, title: "1. UI/UX Design Studio", desc: "\"Designs are ready, sending over.\" — Figma app screens drafted." },
+  { id: 1, start: 0, end: 1.5, title: "1. UI/UX Design Team", desc: "\"Designs are ready, sending over.\" — Figma app screens drafted." },
   { id: 2, start: 1.5, end: 3.0, title: "2. Frontend Team (React)", desc: "\"Received, building the frontend now.\" — Live VS Code typing." },
   { id: 3, start: 3.0, end: 4.5, title: "3. Backend & API Team", desc: "\"APIs connected & database synced.\" — Server architecture." },
   { id: 4, start: 4.5, end: 6.0, title: "4. QA & Bug Shield", desc: "\"All tests passed, approved.\" — Cross-device testing on mobile." },

@@ -13,7 +13,7 @@ const stagesData = [
     desc: "Hum client ke exact business model ko analyze karte hain, required features list banate hain, aur database aur system architecture ka solid blueprint prepare karte hain.",
     deliverable: "Project Scope Document & Tech Architecture Matrix",
     tools: ["System Architecture", "Jira / Linear", "Database Schema", "Mermaid Docs"],
-    log: "> ARCH_SPEC: analyzing client business logic...\n> DB_SCHEMA: PostgreSQL relational model defined\n> TIMELINE: 2-week sprint approved\n> HANDOVER: forwarding spec to UI/UX studio...",
+    log: "> ARCH_SPEC: analyzing client business logic...\n> DB_SCHEMA: PostgreSQL relational model defined\n> TIMELINE: 2-week sprint approved\n> HANDOVER: forwarding spec to UI/UX team...",
     cameraPos: { x: -10, y: 7, z: 12 },
     targetPos: { x: -10, y: 1.5, z: 0 }
   },
@@ -23,7 +23,7 @@ const stagesData = [
     initials: "PS",
     avatarBg: "from-purple-600 to-pink-600",
     role: "Lead UI/UX & Brand Designer",
-    deskName: "Station 2: UI/UX Creative Design Studio",
+    deskName: "Station 2: UI/UX Creative Design Team",
     status: "Status: Crafting Interactive Prototypes",
     desc: "Aarav ke blueprint ke baad Priya modern, high-converting Figma prototypes create karti hain. Mobile-friendly layouts, typography, aur visual brand identity design hoti hai.",
     deliverable: "High-Fidelity Figma Prototype & Design Tokens",

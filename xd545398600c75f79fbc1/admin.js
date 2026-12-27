@@ -35,7 +35,7 @@
   const DEFAULT_SETTINGS = {
     company: "Aetherovate Software Solutions",
     email: "contact@aetherovate.in",
-    phone: "+91 76079 19233 / +91 73792 47197",
+    phone: "+91 76079 19233 / +91 78190 09189",
     address: "Lucknow, Uttar Pradesh, India",
     website: "https://aetherovate.in"
   };

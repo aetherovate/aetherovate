@@ -81,13 +81,13 @@
       deptIndex: 4,
       camPos: { x: 15, y: 13, z: 12 },
       lookAt: { x: 0, y: 1.2, z: -3 },
-      toast: { agent: "Aetherovate Studio", text: "Project Delivered Successfully! Confetti & Handshake.", btn: "Watch Finale →", nextScene: 8 }
+      toast: { agent: "Aetherovate Company", text: "Project Delivered Successfully! Confetti & Handshake.", btn: "Watch Finale →", nextScene: 8 }
     },
     {
       id: 8,
       badge: "SCENE 9 [80–90s] • FINALE ZOOM OUT",
       title: "Aetherovate — From Idea To Delivery",
-      subtitle: "Evening studio lights glow as your digital system runs 24/7 in the cloud.",
+      subtitle: "Evening office lights glow as your digital system runs 24/7 in the cloud.",
       deptIndex: -1,
       camPos: { x: 29, y: 24, z: 29 },
       lookAt: { x: 0, y: 0.5, z: -1 },
@@ -368,7 +368,7 @@
     } else {
       ctx.fillStyle = "#38bdf8";
       ctx.font = "bold 26px sans-serif";
-      ctx.fillText("AETHEROVATE STUDIO", 256, 98);
+      ctx.fillText("AETHEROVATE COMPANY", 256, 98);
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "bold 18px monospace";
       ctx.fillText("5 TEAMS • 25 ENGINEERS LIVE", 256, 140);
