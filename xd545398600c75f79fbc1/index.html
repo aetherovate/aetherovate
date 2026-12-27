@@ -90,6 +90,7 @@
           <button class="nav-btn" data-section="clients"><i data-lucide="briefcase" class="w-4 h-4"></i><span>Clients &amp; Billing</span></button>
           <button class="nav-btn" data-section="finance"><i data-lucide="wallet" class="w-4 h-4"></i><span>Finance &amp; Revenue</span></button>
           <button class="nav-btn" data-section="projects"><i data-lucide="kanban-square" class="w-4 h-4"></i><span>Projects Pipeline</span></button>
+          <button class="nav-btn" data-section="planning"><i data-lucide="target" class="w-4 h-4"></i><span>Planning &amp; Vision</span></button>
           <button class="nav-btn" data-section="members"><i data-lucide="users" class="w-4 h-4"></i><span>Team Members</span></button>
           <button class="nav-btn" data-section="admins"><i data-lucide="shield" class="w-4 h-4"></i><span>Admins &amp; Roles</span></button>
           <button class="nav-btn" data-section="audit"><i data-lucide="history" class="w-4 h-4"></i><span>Activity Audit Log</span></button>
@@ -305,10 +306,18 @@
 
         <!-- 5. PROJECTS PIPELINE -->
         <section id="view-projects" class="section-view space-y-4">
-          <div class="glass-card-admin p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 class="text-sm font-extrabold text-slate-900">Engineering Projects Pipeline</h3>
-              <p class="text-[11px] text-slate-500">Track desk stages, progress %, deadlines, staging &amp; repo links</p>
+          <div class="glass-card-admin p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <input type="text" id="project-search" placeholder="Search projects, client, lead, updates..." class="input-admin sm:max-w-xs">
+              <select id="project-filter-stage" class="input-admin sm:w-40">
+                <option value="all">All Stages</option>
+                <option value="UI/UX">UI/UX</option>
+                <option value="Frontend">Frontend</option>
+                <option value="Backend">Backend</option>
+                <option value="QA">QA</option>
+                <option value="Delivered">Delivered</option>
+                <option value="On Hold">On Hold</option>
+              </select>
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <button id="add-project-btn" class="btn-primary"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Add Project</span></button>
@@ -316,6 +325,37 @@
             </div>
           </div>
           <div id="projects-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- 5B. COMPANY PLANNING & VISION -->
+        <section id="view-planning" class="section-view space-y-4">
+          <div id="planning-summary-strip" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+          <div class="glass-card-admin p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <input type="text" id="plan-search" placeholder="Search plans, headings, sub-headings..." class="input-admin sm:max-w-xs">
+              <select id="plan-filter-status" class="input-admin sm:w-36">
+                <option value="all">All Status</option>
+                <option value="Going">Going</option>
+                <option value="Pending">Pending</option>
+                <option value="Completed">Completed</option>
+              </select>
+              <select id="plan-filter-cat" class="input-admin sm:w-40">
+                <option value="all">All Categories</option>
+                <option value="Vision">Vision</option>
+                <option value="Target">Target</option>
+                <option value="Product">Product</option>
+                <option value="Marketing">Marketing</option>
+                <option value="Hiring">Hiring</option>
+                <option value="Sales">Sales</option>
+                <option value="Operations">Operations</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="add-plan-btn" class="btn-primary"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>New Plan</span></button>
+              <button id="pdf-planning-btn" class="btn-secondary"><i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-600"></i><span>PDF</span></button>
+            </div>
+          </div>
+          <div id="planning-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
         </section>
 
         <!-- 6. MEMBERS (TEAM / EMPLOYEES WITH RESUME UPLOAD) -->
@@ -365,6 +405,7 @@
                 <option value="CLIENTS">Clients</option>
                 <option value="FINANCE">Finance</option>
                 <option value="PROJECTS">Projects</option>
+                <option value="PLANNING">Planning</option>
                 <option value="MEMBERS">Members</option>
                 <option value="ADMINS">Admins</option>
                 <option value="EXPORT">PDF Export</option>

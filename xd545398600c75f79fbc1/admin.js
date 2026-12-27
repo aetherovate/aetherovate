@@ -13,6 +13,7 @@
     clients: "aetherovate_clients_v1",
     finance: "aetherovate_finance_v1",
     projects: "aetherovate_projects_v1",
+    planning: "aetherovate_planning_v1",
     members: "aetherovate_members_v1",
     admins: "aetherovate_admins_v1",
     audit: "aetherovate_audit_v1",
@@ -26,6 +27,7 @@
     { id: "clients", label: "Clients" },
     { id: "finance", label: "Finance" },
     { id: "projects", label: "Projects" },
+    { id: "planning", label: "Planning" },
     { id: "members", label: "Members" },
     { id: "admins", label: "Admins" },
     { id: "audit", label: "Audit Log" },
@@ -48,6 +50,7 @@
     clients: [],
     finance: [],
     projects: [],
+    planning: [],
     members: [],
     admins: [],
     audit: [],
@@ -82,6 +85,56 @@
     }
   }
 
+  const PLAN_COLORS = [
+    { name: "Royal Blue", hex: "#2563eb" },
+    { name: "Emerald", hex: "#059669" },
+    { name: "Violet", hex: "#7c3aed" },
+    { name: "Amber", hex: "#d97706" },
+    { name: "Rose", hex: "#e11d48" },
+    { name: "Cyan", hex: "#0891b2" },
+    { name: "Indigo", hex: "#4f46e5" },
+    { name: "Teal", hex: "#0d9488" }
+  ];
+
+  function nextPlanColor() {
+    const used = new Set(state.planning.map((p) => String(p.color || "").toLowerCase()));
+    const unused = PLAN_COLORS.find((c) => !used.has(c.hex.toLowerCase()));
+    return unused ? unused.hex : PLAN_COLORS[state.planning.length % PLAN_COLORS.length].hex;
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || "#2563eb").replace("#", "");
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+    const n = parseInt(full, 16);
+    if (!Number.isFinite(n)) return `rgba(37,99,235,${alpha})`;
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+  }
+
+  function formatISTDay(iso) {
+    if (!iso) return "--";
+    try {
+      return new Intl.DateTimeFormat("en-IN", {
+        weekday: "short", day: "2-digit", month: "short", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: true,
+        timeZone: "Asia/Kolkata"
+      }).format(new Date(iso)) + " IST";
+    } catch {
+      return formatIST(iso);
+    }
+  }
+
+  function toLocalDateTimeInput(iso) {
+    if (!iso) return "";
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      const pad = (x) => String(x).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } catch {
+      return "";
+    }
+  }
+
   function dateOnly(iso) {
     if (!iso) return new Date().toISOString().slice(0, 10);
     return String(iso).slice(0, 10);
@@ -108,6 +161,7 @@
     [KEYS.clients]: "clients",
     [KEYS.finance]: "finance",
     [KEYS.projects]: "projects",
+    [KEYS.planning]: "planning",
     [KEYS.members]: "members",
     [KEYS.settings]: "settings"
   };
@@ -368,6 +422,7 @@
     state.clients = readJson(KEYS.clients, []);
     state.finance = readJson(KEYS.finance, []);
     state.projects = readJson(KEYS.projects, []);
+    state.planning = readJson(KEYS.planning, []);
     state.members = readJson(KEYS.members, []);
     state.admins = readJson(KEYS.admins, []);
     state.audit = readJson(KEYS.audit, []);
@@ -621,10 +676,10 @@
       // Auto-migrate ONLY once on first empty database connection (never after intentional deletes)
       const cloudTotal =
         (d.leads?.length || 0) + (d.clients?.length || 0) + (d.finance?.length || 0) +
-        (d.projects?.length || 0) + (d.members?.length || 0);
+        (d.projects?.length || 0) + (d.planning?.length || 0) + (d.members?.length || 0);
       const localTotal =
         state.leads.length + state.clients.length + state.finance.length +
-        state.projects.length + state.members.length;
+        state.projects.length + state.planning.length + state.members.length;
       const alreadyMigrated = localStorage.getItem("aeth_initial_cloud_migrated") === "1";
 
       if (cloudTotal === 0 && localTotal > 0 && isCloudLive() && !alreadyMigrated) {
@@ -638,6 +693,7 @@
         state.clients = Array.isArray(d.clients) ? d.clients : [];
         state.finance = Array.isArray(d.finance) ? d.finance : [];
         state.projects = Array.isArray(d.projects) ? d.projects : [];
+        state.planning = Array.isArray(d.planning) ? d.planning : [];
         state.members = Array.isArray(d.members) ? d.members : [];
         state.admins = Array.isArray(d.admins) && d.admins.length ? d.admins : state.admins;
         // Refresh active admin permissions/canDelete live if Owner edited their role
@@ -660,6 +716,7 @@
         writeJson(KEYS.clients, state.clients, true);
         writeJson(KEYS.finance, state.finance, true);
         writeJson(KEYS.projects, state.projects, true);
+        writeJson(KEYS.planning, state.planning, true);
         writeJson(KEYS.members, state.members, true);
         writeJson(KEYS.admins, state.admins, true);
         writeJson(KEYS.audit, state.audit, true);
@@ -692,6 +749,7 @@
             clients: state.clients,
             finance: state.finance,
             projects: state.projects,
+            planning: state.planning,
             members: state.members,
             audit: state.audit,
             settings: state.settings
@@ -727,6 +785,7 @@
     clients: "Clients & Project Billing",
     finance: "Finance & Revenue Ledger",
     projects: "Engineering Projects Pipeline",
+    planning: "Company Planning & Vision",
     members: "Startup Team Members",
     admins: "Admins & Role Permissions",
     audit: "Activity Audit Log",
@@ -758,6 +817,7 @@
     if (state.activeSection === "clients") renderClients();
     if (state.activeSection === "finance") renderFinance();
     if (state.activeSection === "projects") renderProjects();
+    if (state.activeSection === "planning") renderPlanning();
     if (state.activeSection === "members") renderMembers();
     if (state.activeSection === "admins") renderAdmins();
     if (state.activeSection === "audit") renderAudit();
@@ -973,8 +1033,8 @@
 
   function statusBadgeClass(st) {
     const s = String(st || "").toLowerCase();
-    if (["new", "onboarding", "proposal sent", "ui/ux"].includes(s)) return "bg-blue-100 text-blue-800 border border-blue-200";
-    if (["contacted", "in progress", "review", "qa", "frontend", "backend"].includes(s)) return "bg-amber-100 text-amber-800 border border-amber-200";
+    if (["new", "onboarding", "proposal sent", "ui/ux", "going"].includes(s)) return "bg-blue-100 text-blue-800 border border-blue-200";
+    if (["contacted", "in progress", "review", "qa", "frontend", "backend", "pending"].includes(s)) return "bg-amber-100 text-amber-800 border border-amber-200";
     if (["won", "completed", "delivered", "active", "income"].includes(s)) return "bg-emerald-100 text-emerald-800 border border-emerald-200";
     if (["lost", "on hold", "inactive", "expense"].includes(s)) return "bg-rose-100 text-rose-800 border border-rose-200";
     return "bg-slate-100 text-slate-700 border border-slate-200";
@@ -1040,13 +1100,19 @@
         const id = sel.dataset.leadStatus;
         const lead = state.leads.find((x) => x.id === id);
         if (!lead) return;
-        lead.status = sel.value;
-        lead.updatedAt = nowIso();
-        writeJson(KEYS.leads, state.leads);
-        logAudit("LEADS", "UPDATE", `Changed lead "${lead.name}" status to ${sel.value}`);
-        await patchServerLead(id, { status: sel.value });
+        const prevStatus = lead.status;
+        const nextStatus = sel.value;
+        const updated = { ...lead, status: nextStatus, updatedAt: nowIso() };
+        const res = await upsertCloudItem("leads", updated);
+        if (!res.ok) {
+          sel.value = prevStatus;
+          return toast(res.message || "Could not update lead status.", "err");
+        }
+        Object.assign(lead, updated);
+        writeJson(KEYS.leads, state.leads, true);
+        logAudit("LEADS", "UPDATE", `Changed lead "${lead.name}" status to ${nextStatus}`);
         updateLeadsBadge();
-        toast("Lead status updated.");
+        toast("Lead status updated & synced.");
       };
     });
     document.querySelectorAll("[data-lead-convert]").forEach((btn) => {
@@ -1125,34 +1191,34 @@
         const fd = new FormData(e.target);
         const obj = Object.fromEntries(fd.entries());
         if (existing) {
-          Object.assign(existing, obj, { updatedAt: nowIso() });
+          const updated = { ...existing, ...obj, id: existing.id, updatedAt: nowIso() };
+          const res = await upsertCloudItem("leads", updated);
+          if (!res.ok) return toast(res.message || "Could not update lead.", "err");
+          Object.assign(existing, updated);
           logAudit("LEADS", "UPDATE", `Updated lead "${obj.name}" (${obj.company})`);
-          await patchServerLead(existing.id, obj);
         } else {
           const item = { id: uid("LD"), ...obj, createdAt: nowIso(), updatedAt: nowIso() };
+          const res = await upsertCloudItem("leads", item);
+          if (!res.ok) return toast(res.message || "Could not save lead.", "err");
           state.leads.unshift(item);
           logAudit("LEADS", "CREATE", `Added lead "${obj.name}" (${obj.company})`);
-          try {
-            if (window.location.protocol !== "file:") {
-              await fetch("/api/leads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item) });
-            }
-          } catch {}
         }
-        writeJson(KEYS.leads, state.leads);
+        writeJson(KEYS.leads, state.leads, true);
         closeModal();
         renderCurrentSection();
-        toast(existing ? "Lead updated." : "Lead added.");
+        toast(existing ? "Lead updated & synced." : "Lead added & synced.");
       };
     });
   }
 
-  function convertLeadToClient(leadId) {
+  async function convertLeadToClient(leadId) {
     const l = state.leads.find((x) => x.id === leadId);
     if (!l) return;
-    l.status = "Won";
-    l.updatedAt = nowIso();
-    writeJson(KEYS.leads, state.leads);
-    patchServerLead(leadId, { status: "Won" });
+    const updatedLead = { ...l, status: "Won", updatedAt: nowIso() };
+    const res = await upsertCloudItem("leads", updatedLead);
+    if (!res.ok) return toast(res.message || "Could not update lead status.", "err");
+    Object.assign(l, updatedLead);
+    writeJson(KEYS.leads, state.leads, true);
     switchSection("clients");
     openClientModal({
       name: l.name, company: l.company, phone: l.phone, email: l.email,
@@ -1269,7 +1335,7 @@
       </form>
     `, (body) => {
       body.querySelector("#m-cancel").onclick = closeModal;
-      body.querySelector("#modal-client-form").onsubmit = (e) => {
+      body.querySelector("#modal-client-form").onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const obj = Object.fromEntries(fd.entries());
@@ -1279,43 +1345,66 @@
         if (editing) {
           const prevPaid = Number(existing.amountPaid) || 0;
           const delta = obj.amountPaid - prevPaid;
-          Object.assign(existing, obj, { updatedAt: nowIso() });
+          const updated = { ...existing, ...obj, id: existing.id, updatedAt: nowIso() };
+          const clRes = await upsertCloudItem("clients", updated);
+          if (!clRes.ok) return toast(clRes.message || "Could not update client.", "err");
+          Object.assign(existing, updated);
           if (delta > 0) {
-            state.finance.unshift({
+            const adj = {
               id: uid("FIN"), type: "Income", category: "Client Payment",
               description: `${obj.company} — ${obj.projectTitle} (Payment Adjustment)`,
               amount: delta, mode: "UPI / Bank", reference: existing.id, clientId: existing.id,
-              date: dateOnly(), createdAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
-            });
-            writeJson(KEYS.finance, state.finance);
+              date: dateOnly(), createdAt: nowIso(), updatedAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
+            };
+            const fRes = await upsertCloudItem("finance", adj);
+            if (fRes.ok) {
+              state.finance.unshift(adj);
+              writeJson(KEYS.finance, state.finance, true);
+            } else {
+              toast("Client saved, but adjustment ledger entry failed to sync.", "warn");
+            }
           } else if (delta < 0) {
-            state.finance.unshift({
+            const adj = {
               id: uid("FIN"), type: "Expense", category: "Miscellaneous",
               description: `${obj.company} — Payment Adjustment / Refund`,
               amount: Math.abs(delta), mode: "UPI / Bank", reference: existing.id, clientId: existing.id,
-              date: dateOnly(), createdAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
-            });
-            writeJson(KEYS.finance, state.finance);
+              date: dateOnly(), createdAt: nowIso(), updatedAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
+            };
+            const fRes = await upsertCloudItem("finance", adj);
+            if (fRes.ok) {
+              state.finance.unshift(adj);
+              writeJson(KEYS.finance, state.finance, true);
+            } else {
+              toast("Client saved, but refund ledger entry failed to sync.", "warn");
+            }
           }
           logAudit("CLIENTS", "UPDATE", `Updated client "${obj.company}" (Cost: ${money(obj.projectCost)}, Paid: ${money(obj.amountPaid)})`);
         } else {
           const item = { id: uid("CL"), ...obj, createdAt: nowIso(), updatedAt: nowIso(), addedBy: state.session.name };
+          const clRes = await upsertCloudItem("clients", item);
+          if (!clRes.ok) return toast(clRes.message || "Could not add client.", "err");
           state.clients.unshift(item);
           if (obj.amountPaid > 0) {
-            state.finance.unshift({
+            const finItem = {
               id: uid("FIN"), type: "Income", category: "Client Payment",
               description: `${obj.company} — ${obj.projectTitle} (Initial)`,
               amount: obj.amountPaid, mode: "UPI / Bank", reference: item.id, clientId: item.id,
-              date: obj.startDate || dateOnly(), createdAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
-            });
-            writeJson(KEYS.finance, state.finance);
+              date: obj.startDate || dateOnly(), createdAt: nowIso(), updatedAt: nowIso(), addedBy: `${state.session.name} (${state.session.role})`
+            };
+            const fRes = await upsertCloudItem("finance", finItem);
+            if (fRes.ok) {
+              state.finance.unshift(finItem);
+              writeJson(KEYS.finance, state.finance, true);
+            } else {
+              toast("Client saved, but initial income entry failed to sync.", "warn");
+            }
           }
           logAudit("CLIENTS", "CREATE", `Added client "${obj.company}" — ${obj.projectTitle} (${money(obj.projectCost)})`);
         }
-        writeJson(KEYS.clients, state.clients);
+        writeJson(KEYS.clients, state.clients, true);
         closeModal();
         renderCurrentSection();
-        toast(editing ? "Client updated." : "Client added & revenue updated.");
+        toast(editing ? "Client updated & synced." : "Client added & revenue synced.");
       };
     });
   }
@@ -1346,22 +1435,28 @@
       </form>
     `, (body) => {
       body.querySelector("#m-cancel").onclick = closeModal;
-      body.querySelector("#pay-form").onsubmit = (e) => {
+      body.querySelector("#pay-form").onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         const amt = Number(fd.get("amount")) || 0;
         if (amt <= 0) return;
-        c.amountPaid = (Number(c.amountPaid) || 0) + amt;
-        c.updatedAt = nowIso();
-        state.finance.unshift({
+        const updatedClient = { ...c, amountPaid: (Number(c.amountPaid) || 0) + amt, updatedAt: nowIso() };
+        const finEntry = {
           id: uid("FIN"), type: "Income", category: "Client Payment",
           description: `${c.company} — ${fd.get("note") || c.projectTitle}`,
           amount: amt, mode: fd.get("mode"), reference: fd.get("reference") || c.id,
-          date: fd.get("date") || dateOnly(), createdAt: nowIso(),
+          clientId: c.id,
+          date: fd.get("date") || dateOnly(), createdAt: nowIso(), updatedAt: nowIso(),
           addedBy: `${state.session.name} (${state.session.role})`
-        });
-        writeJson(KEYS.clients, state.clients);
-        writeJson(KEYS.finance, state.finance);
+        };
+        const clRes = await upsertCloudItem("clients", updatedClient);
+        if (!clRes.ok) return toast(clRes.message || "Could not record client payment.", "err");
+        const finRes = await upsertCloudItem("finance", finEntry);
+        if (!finRes.ok) return toast(finRes.message || "Client updated, but finance entry failed.", "warn");
+        Object.assign(c, updatedClient);
+        state.finance.unshift(finEntry);
+        writeJson(KEYS.clients, state.clients, true);
+        writeJson(KEYS.finance, state.finance, true);
         logAudit("FINANCE", "PAYMENT", `Recorded ${money(amt)} from "${c.company}" via ${fd.get("mode")}`);
         closeModal();
         renderCurrentSection();
@@ -1467,34 +1562,61 @@
       </form>
     `, (body) => {
       body.querySelector("#m-cancel").onclick = closeModal;
-      body.querySelector("#modal-fin-form").onsubmit = (e) => {
+      body.querySelector("#modal-fin-form").onsubmit = async (e) => {
         e.preventDefault();
         const obj = Object.fromEntries(new FormData(e.target).entries());
         obj.amount = Number(obj.amount) || 0;
         if (existing) {
-          Object.assign(existing, obj);
+          const updated = { ...existing, ...obj, id: existing.id, updatedAt: nowIso() };
+          const res = await upsertCloudItem("finance", updated);
+          if (!res.ok) return toast(res.message || "Could not update finance entry.", "err");
+          Object.assign(existing, updated);
           logAudit("FINANCE", "UPDATE", `Updated ${obj.type} entry: ${obj.category} (${money(obj.amount)})`);
         } else {
-          state.finance.unshift({
-            id: uid("FIN"), ...obj, createdAt: nowIso(),
+          const item = {
+            id: uid("FIN"), ...obj, createdAt: nowIso(), updatedAt: nowIso(),
             addedBy: `${state.session.name} (${state.session.role})`
-          });
+          };
+          const res = await upsertCloudItem("finance", item);
+          if (!res.ok) return toast(res.message || "Could not save finance entry.", "err");
+          state.finance.unshift(item);
           logAudit("FINANCE", "CREATE", `Logged ${obj.type}: ${obj.category} (${money(obj.amount)}) — ${obj.description}`);
         }
-        writeJson(KEYS.finance, state.finance);
+        writeJson(KEYS.finance, state.finance, true);
         closeModal();
         renderCurrentSection();
-        toast("Finance ledger updated.");
+        toast("Finance ledger updated & synced.");
       };
     });
   }
 
   // =========================================================
-  // 5. PROJECTS PIPELINE MODULE
+  // 5. PROJECTS PIPELINE MODULE (WITH POST-DELIVERY UPDATES LOG)
   // =========================================================
+  function projectUpdatesStats(p) {
+    const list = Array.isArray(p.updates) ? p.updates : [];
+    const pending = list.filter((u) => (u.status || "Pending") === "Pending").length;
+    const going = list.filter((u) => u.status === "Going").length;
+    const completed = list.filter((u) => u.status === "Completed").length;
+    return { total: list.length, pending, going, completed, list };
+  }
+
   function renderProjects() {
-    $("projects-grid").innerHTML = state.projects.length
-      ? state.projects.map((p) => `
+    const q = ($("project-search")?.value || "").trim().toLowerCase();
+    const st = $("project-filter-stage")?.value || "all";
+
+    const filtered = state.projects.filter((p) => {
+      if (st !== "all" && p.stage !== st) return false;
+      if (!q) return true;
+      const updText = (Array.isArray(p.updates) ? p.updates : []).map((u) => `${u.title || ""} ${u.details || ""}`).join(" ");
+      return [p.title, p.clientName, p.lead, p.notes, p.stage, updText].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+
+    $("projects-grid").innerHTML = filtered.length
+      ? filtered.map((p) => {
+        const up = projectUpdatesStats(p);
+        const latest = up.list[0] || null;
+        return `
         <div class="glass-card-admin p-5 space-y-3 flex flex-col justify-between">
           <div>
             <div class="flex items-start justify-between gap-2 mb-2">
@@ -1502,27 +1624,46 @@
               <span class="text-[10.5px] font-mono text-slate-500">Due: ${esc(p.deadline || "-")}</span>
             </div>
             <h4 class="text-base font-extrabold text-slate-900">${esc(p.title)}</h4>
-            <p class="text-xs font-semibold text-indigo-700">${esc(p.clientName || "Internal")}</p>
+            <p class="text-xs font-semibold text-indigo-700">${esc(p.clientName || "Internal")}${p.lead ? ` <span class="text-slate-400">• Lead: ${esc(p.lead)}</span>` : ""}</p>
             <p class="text-xs text-slate-600 mt-1.5">${esc(p.notes || "No notes added.")}</p>
             <div class="mt-3">
               <div class="flex justify-between text-[10.5px] font-bold mb-1"><span>Progress</span><span>${Number(p.progress) || 0}%</span></div>
               <div class="h-2 rounded-full bg-slate-200 overflow-hidden"><div class="h-full bg-gradient-to-r from-blue-600 to-indigo-600 rounded-full" style="width:${Math.min(100, Math.max(0, Number(p.progress) || 0))}%"></div></div>
             </div>
+            <div class="mt-3 p-2.5 rounded-xl bg-slate-50/90 border border-slate-200/80 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" class="text-[11px] font-extrabold text-blue-700 hover:underline flex items-center gap-1" data-proj-updates="${esc(p.id)}">
+                  <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+                  <span>Updates Log (${up.total}) ↗</span>
+                </button>
+                <span class="text-[10px] font-bold text-slate-500">${up.going > 0 ? `<span class="text-blue-700">${up.going} Going</span>` : ""}${up.going > 0 && up.pending > 0 ? " • " : ""}${up.pending > 0 ? `<span class="text-amber-700">${up.pending} Pending</span>` : ""}${up.total > 0 && up.going === 0 && up.pending === 0 ? `<span class="text-emerald-700">All Done ✓</span>` : ""}</span>
+              </div>
+              ${latest ? `
+                <div class="text-[11px] text-slate-700 flex items-start justify-between gap-2">
+                  <span class="truncate"><strong>${esc(latest.title)}</strong></span>
+                  <span class="badge ${statusBadgeClass(latest.status || "Pending")} !text-[9.5px] !py-0.5 !px-1.5 shrink-0">${esc(latest.status || "Pending")}</span>
+                </div>
+                <div class="text-[10px] font-mono text-slate-500">${formatISTDay(latest.requestedAt || latest.createdAt)}</div>
+              ` : `<div class="text-[10.5px] text-slate-400">No client/post-delivery updates yet.</div>`}
+            </div>
           </div>
-          <div class="pt-3 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2">
-              ${p.stagingUrl ? `<a href="${esc(p.stagingUrl)}" target="_blank" class="text-blue-700 font-bold hover:underline">Staging ↗</a>` : ""}
-              ${p.repoUrl ? `<a href="${esc(p.repoUrl)}" target="_blank" class="text-slate-700 font-bold hover:underline">Repo ↗</a>` : ""}
+          <div class="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2.5 flex-wrap">
+              ${p.stagingUrl ? `<a href="${esc(p.stagingUrl)}" target="_blank" rel="noopener noreferrer" class="text-blue-700 font-bold hover:underline">Staging ↗</a>` : ""}
+              ${p.repoUrl ? `<a href="${esc(p.repoUrl)}" target="_blank" rel="noopener noreferrer" class="text-slate-700 font-bold hover:underline">Repo ↗</a>` : ""}
             </div>
             <div class="flex items-center gap-1.5">
-              <button class="p-1.5 rounded-lg bg-slate-100 text-slate-700" data-proj-edit="${esc(p.id)}"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
-              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 text-rose-700" data-proj-del="${esc(p.id)}"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
+              <button class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10.5px] font-extrabold flex items-center gap-1" data-proj-updates="${esc(p.id)}" title="Manage Client / Project Updates">+ Update</button>
+              <button class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700" data-proj-edit="${esc(p.id)}" title="Edit Project"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700" data-proj-del="${esc(p.id)}" title="Delete Project"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
             </div>
           </div>
         </div>
-      `).join("")
-      : `<div class="col-span-full glass-card-admin p-10 text-center text-slate-400 text-xs">No engineering projects added yet. Click "+ Add Project" to track desk progress.</div>`;
+      `;
+      }).join("")
+      : `<div class="col-span-full glass-card-admin p-10 text-center text-slate-400 text-xs">No engineering projects match your filter. Click "+ Add Project" to track desk progress.</div>`;
 
+    document.querySelectorAll("[data-proj-updates]").forEach((b) => b.onclick = () => openProjectUpdatesModal(b.dataset.projUpdates));
     document.querySelectorAll("[data-proj-edit]").forEach((b) => b.onclick = () => openProjectModal(state.projects.find((x) => x.id === b.dataset.projEdit)));
     document.querySelectorAll("[data-proj-del]").forEach((b) => b.onclick = async () => {
       if (!canDelete()) return toast("Delete permission disabled.", "err");
@@ -1538,6 +1679,159 @@
       toast("Project permanently deleted.");
     });
     if (window.lucide) lucide.createIcons();
+  }
+
+  function openProjectUpdatesModal(projectId, editUpdateId = null) {
+    const p = state.projects.find((x) => x.id === projectId);
+    if (!p) return;
+    if (!Array.isArray(p.updates)) p.updates = [];
+    const editingUpd = editUpdateId ? p.updates.find((u) => u.id === editUpdateId) : null;
+    const stats = projectUpdatesStats(p);
+
+    openModal(`Updates Log — ${p.title}`, `
+      <div class="space-y-4">
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-extrabold text-slate-900">${esc(p.clientName || "Internal")} • <span class="badge ${statusBadgeClass(p.stage)}">${esc(p.stage)}</span></div>
+            <div class="text-[11px] text-slate-500 mt-1">Total: <strong>${stats.total}</strong> • Going: <strong class="text-blue-700">${stats.going}</strong> • Pending: <strong class="text-amber-700">${stats.pending}</strong> • Completed: <strong class="text-emerald-700">${stats.completed}</strong></div>
+          </div>
+          <button type="button" id="proj-upd-pdf-btn" class="btn-secondary !py-1.5 !px-3 !text-[11px]"><i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-600"></i><span>Updates PDF</span></button>
+        </div>
+
+        <form id="proj-upd-form" class="p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3">
+          <div class="text-xs font-extrabold text-blue-900">${editingUpd ? "Edit Update Entry" : "+ Add New Client / Post-Delivery Update"}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="block text-[11px] font-bold mb-1">Update Heading / Request *</label><input name="title" required class="input-admin" value="${esc(editingUpd?.title || "")}" placeholder="e.g. Change hero banner & add WhatsApp button"></div>
+            <div><label class="block text-[11px] font-bold mb-1">Status</label>
+              <select name="status" class="input-admin">
+                ${["Pending", "Going", "Completed"].map((s) => `<option value="${s}" ${(editingUpd?.status || "Pending") === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div><label class="block text-[11px] font-bold mb-1">Date &amp; Time</label><input name="requestedAt" type="datetime-local" class="input-admin" value="${esc(toLocalDateTimeInput(editingUpd?.requestedAt || nowIso()))}"></div>
+            <div><label class="block text-[11px] font-bold mb-1">Requested By / Assigned To</label><input name="assignedTo" class="input-admin" value="${esc(editingUpd?.assignedTo || "")}" placeholder="e.g. Client / Rahul"></div>
+          </div>
+          <div><label class="block text-[11px] font-bold mb-1">Reference / Preview Link (Optional)</label><input name="link" class="input-admin" value="${esc(editingUpd?.link || "")}" placeholder="https://..."></div>
+          <div><label class="block text-[11px] font-bold mb-1">Details / Notes</label><textarea name="details" rows="2" class="input-admin" placeholder="Write exact update details requested by client...">${esc(editingUpd?.details || "")}</textarea></div>
+          <div class="flex justify-end gap-2">
+            ${editingUpd ? `<button type="button" id="proj-upd-cancel-edit" class="btn-secondary !py-1.5 !px-3 !text-xs">Cancel Edit</button>` : ""}
+            <button type="submit" class="btn-primary !py-2 !px-4 !text-xs">${editingUpd ? "Save Update" : "Add Update to Project"}</button>
+          </div>
+        </form>
+
+        <div class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+          ${stats.list.length ? stats.list.map((u) => `
+            <div class="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="font-extrabold text-sm text-slate-900">${esc(u.title)}</div>
+                  <div class="text-[10.5px] font-mono text-slate-500 mt-0.5">${formatISTDay(u.requestedAt || u.createdAt)}${u.assignedTo ? ` • ${esc(u.assignedTo)}` : ""}</div>
+                </div>
+                <select class="input-admin !py-1 !px-2 !text-[10.5px] font-bold w-28" data-pu-status="${esc(u.id)}">
+                  ${["Pending", "Going", "Completed"].map((s) => `<option value="${s}" ${(u.status || "Pending") === s ? "selected" : ""}>${s}</option>`).join("")}
+                </select>
+              </div>
+              ${u.details ? `<p class="text-xs text-slate-600 leading-relaxed">${esc(u.details)}</p>` : ""}
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                <div>
+                  ${u.link ? `<a href="${esc(u.link)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-blue-700 hover:underline">Open Link ↗</a>` : `<span class="text-[10px] text-slate-400">Logged by ${esc(u.addedBy || "Admin")}</span>`}
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700" data-pu-edit="${esc(u.id)}" title="Edit"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+                  ${canDelete() ? `<button type="button" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700" data-pu-del="${esc(u.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
+                </div>
+              </div>
+            </div>
+          `).join("") : `<div class="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">No updates logged for this project yet. Add any post-delivery change request above!</div>`}
+        </div>
+      </div>
+    `, (body) => {
+      body.querySelector("#proj-upd-pdf-btn").onclick = () => exportProjectUpdatesPdf(p.id);
+      const cancelEdit = body.querySelector("#proj-upd-cancel-edit");
+      if (cancelEdit) cancelEdit.onclick = () => openProjectUpdatesModal(projectId, null);
+
+      body.querySelector("#proj-upd-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const dtRaw = String(fd.get("requestedAt") || "");
+        const requestedIso = dtRaw ? new Date(dtRaw).toISOString() : nowIso();
+        const nextList = [...p.updates];
+        if (editingUpd) {
+          const idx = nextList.findIndex((u) => u.id === editingUpd.id);
+          if (idx !== -1) {
+            nextList[idx] = {
+              ...nextList[idx],
+              title: String(fd.get("title")).trim(),
+              status: String(fd.get("status") || "Pending"),
+              requestedAt: requestedIso,
+              assignedTo: String(fd.get("assignedTo") || "").trim(),
+              link: String(fd.get("link") || "").trim(),
+              details: String(fd.get("details") || "").trim(),
+              updatedAt: nowIso()
+            };
+          }
+        } else {
+          nextList.unshift({
+            id: uid("UPD"),
+            title: String(fd.get("title")).trim(),
+            status: String(fd.get("status") || "Pending"),
+            requestedAt: requestedIso,
+            assignedTo: String(fd.get("assignedTo") || "").trim(),
+            link: String(fd.get("link") || "").trim(),
+            details: String(fd.get("details") || "").trim(),
+            addedBy: `${state.session.name} (${state.session.role})`,
+            createdAt: nowIso(),
+            updatedAt: nowIso()
+          });
+        }
+        const updatedProject = { ...p, updates: nextList, updatedAt: nowIso() };
+        const res = await upsertCloudItem("projects", updatedProject);
+        if (!res.ok) return toast(res.message || "Could not save project update.", "err");
+        Object.assign(p, updatedProject);
+        writeJson(KEYS.projects, state.projects, true);
+        logAudit("PROJECTS", editingUpd ? "UPDATE_LOG_EDIT" : "UPDATE_LOG_ADD", `${editingUpd ? "Edited" : "Added"} update "${fd.get("title")}" on "${p.title}"`);
+        renderCurrentSection();
+        openProjectUpdatesModal(projectId, null);
+        toast(editingUpd ? "Project update saved." : "New project update added!");
+      };
+
+      body.querySelectorAll("[data-pu-status]").forEach((sel) => {
+        sel.onchange = async () => {
+          const uidVal = sel.dataset.puStatus;
+          const prevList = p.updates;
+          const nextList = prevList.map((u) => u.id === uidVal ? { ...u, status: sel.value, updatedAt: nowIso() } : u);
+          const updatedProject = { ...p, updates: nextList, updatedAt: nowIso() };
+          const res = await upsertCloudItem("projects", updatedProject);
+          if (!res.ok) return toast(res.message || "Could not update status.", "err");
+          Object.assign(p, updatedProject);
+          writeJson(KEYS.projects, state.projects, true);
+          logAudit("PROJECTS", "UPDATE_STATUS", `Changed update status to "${sel.value}" on "${p.title}"`);
+          renderCurrentSection();
+          openProjectUpdatesModal(projectId, null);
+          toast("Update status saved.");
+        };
+      });
+
+      body.querySelectorAll("[data-pu-edit]").forEach((btn) => {
+        btn.onclick = () => openProjectUpdatesModal(projectId, btn.dataset.puEdit);
+      });
+
+      body.querySelectorAll("[data-pu-del]").forEach((btn) => {
+        btn.onclick = async () => {
+          if (!canDelete()) return toast("Delete permission disabled.", "err");
+          if (!confirm("Delete this update entry from the project log?")) return;
+          const nextList = p.updates.filter((u) => u.id !== btn.dataset.puDel);
+          const updatedProject = { ...p, updates: nextList, updatedAt: nowIso() };
+          const res = await upsertCloudItem("projects", updatedProject);
+          if (!res.ok) return toast(res.message || "Could not delete update.", "err");
+          Object.assign(p, updatedProject);
+          writeJson(KEYS.projects, state.projects, true);
+          logAudit("PROJECTS", "UPDATE_LOG_DELETE", `Deleted an update entry on "${p.title}"`);
+          renderCurrentSection();
+          openProjectUpdatesModal(projectId, null);
+          toast("Update entry deleted.");
+        };
+      });
+    });
   }
 
   function openProjectModal(existing = null) {
@@ -1566,22 +1860,385 @@
       </form>
     `, (body) => {
       body.querySelector("#m-cancel").onclick = closeModal;
-      body.querySelector("#modal-proj-form").onsubmit = (e) => {
+      body.querySelector("#modal-proj-form").onsubmit = async (e) => {
         e.preventDefault();
         const obj = Object.fromEntries(new FormData(e.target).entries());
         obj.progress = Number(obj.progress) || 0;
         if (existing) {
-          Object.assign(existing, obj, { updatedAt: nowIso() });
+          const updated = { ...existing, ...obj, id: existing.id, updates: Array.isArray(existing.updates) ? existing.updates : [], updatedAt: nowIso() };
+          const res = await upsertCloudItem("projects", updated);
+          if (!res.ok) return toast(res.message || "Could not update project.", "err");
+          Object.assign(existing, updated);
           logAudit("PROJECTS", "UPDATE", `Updated project "${obj.title}" (${obj.stage}, ${obj.progress}%)`);
         } else {
-          state.projects.unshift({ id: uid("PRJ"), ...obj, createdAt: nowIso(), updatedAt: nowIso() });
+          const item = { id: uid("PRJ"), ...obj, updates: [], createdAt: nowIso(), updatedAt: nowIso() };
+          const res = await upsertCloudItem("projects", item);
+          if (!res.ok) return toast(res.message || "Could not create project.", "err");
+          state.projects.unshift(item);
           logAudit("PROJECTS", "CREATE", `Created project "${obj.title}" for ${obj.clientName}`);
         }
-        writeJson(KEYS.projects, state.projects);
+        writeJson(KEYS.projects, state.projects, true);
         closeModal();
         renderCurrentSection();
-        toast("Project saved.");
+        toast(existing ? "Project updated & synced." : "Project saved & synced.");
       };
+    });
+  }
+
+  // =========================================================
+  // 5B. COMPANY PLANNING & VISION MODULE (AUTO + CUSTOM COLORS)
+  // =========================================================
+  function planSubStats(plan) {
+    const subs = Array.isArray(plan.subHeadings) ? plan.subHeadings : [];
+    const done = subs.filter((s) => s.status === "Completed").length;
+    const going = subs.filter((s) => s.status === "Going").length;
+    const pending = subs.filter((s) => (s.status || "Pending") === "Pending").length;
+    const pct = subs.length > 0 ? Math.round((done / subs.length) * 100) : (plan.status === "Completed" ? 100 : plan.status === "Going" ? 50 : 0);
+    return { subs, total: subs.length, done, going, pending, pct };
+  }
+
+  function renderPlanning() {
+    const totalPlans = state.planning.length;
+    const goingCount = state.planning.filter((p) => p.status === "Going").length;
+    const pendingCount = state.planning.filter((p) => (p.status || "Pending") === "Pending").length;
+    const doneCount = state.planning.filter((p) => p.status === "Completed").length;
+
+    $("planning-summary-strip").innerHTML = [
+      ["Total Plans & Vision", String(totalPlans), "text-slate-900"],
+      ["Going (Active)", String(goingCount), "text-blue-700"],
+      ["Pending", String(pendingCount), "text-amber-700"],
+      ["Completed", String(doneCount), "text-emerald-700"]
+    ].map(([lbl, val, cls]) => `
+      <div class="glass-card-admin p-4">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${lbl}</div>
+        <div class="text-xl font-extrabold ${cls} mt-1">${val}</div>
+      </div>
+    `).join("");
+
+    const q = ($("plan-search")?.value || "").trim().toLowerCase();
+    const st = $("plan-filter-status")?.value || "all";
+    const cat = $("plan-filter-cat")?.value || "all";
+
+    const filtered = state.planning.filter((p) => {
+      if (st !== "all" && (p.status || "Pending") !== st) return false;
+      if (cat !== "all" && p.category !== cat) return false;
+      if (!q) return true;
+      const subText = (Array.isArray(p.subHeadings) ? p.subHeadings : []).map((s) => `${s.title || ""} ${s.details || ""}`).join(" ");
+      return [p.heading, p.description, p.category, p.priority, p.owner, subText].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+
+    $("planning-grid").innerHTML = filtered.length
+      ? filtered.map((p) => {
+        const color = p.color || "#2563eb";
+        const stats = planSubStats(p);
+        return `
+        <div class="glass-card-admin p-5 space-y-3 flex flex-col justify-between overflow-hidden relative" style="border-color:${hexToRgba(color, 0.35)}; background: linear-gradient(180deg, ${hexToRgba(color, 0.08)} 0%, rgba(255,255,255,0.88) 38%);">
+          <div style="position:absolute;top:0;left:0;right:0;height:5px;background:${esc(color)};"></div>
+          <div class="space-y-2.5 pt-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="badge" style="background:${hexToRgba(color, 0.14)};color:${esc(color)};border:1px solid ${hexToRgba(color, 0.3)};">${esc(p.category || "Vision")}</span>
+                <span class="badge bg-white/90 text-slate-700 border border-slate-200">${esc(p.priority || "Medium")}</span>
+              </div>
+              <select class="input-admin !py-1 !px-2 !text-[10.5px] font-bold w-28" data-plan-status="${esc(p.id)}">
+                ${["Going", "Pending", "Completed"].map((s) => `<option value="${s}" ${(p.status || "Pending") === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <h4 class="text-base font-extrabold text-slate-900 leading-snug">${esc(p.heading)}</h4>
+              ${p.description ? `<p class="text-xs text-slate-600 mt-1 leading-relaxed">${esc(p.description)}</p>` : ""}
+              <div class="text-[10.5px] font-mono text-slate-500 mt-1.5">Target: ${formatISTDay(p.targetDate || p.createdAt)}</div>
+            </div>
+
+            <div>
+              <div class="flex justify-between text-[10.5px] font-bold mb-1">
+                <span>Sub-Headings (${stats.done}/${stats.total} Done)</span>
+                <span style="color:${esc(color)}">${stats.pct}%</span>
+              </div>
+              <div class="h-2 rounded-full bg-slate-200/90 overflow-hidden">
+                <div class="h-full rounded-full transition-all" style="width:${stats.pct}%;background:${esc(color)};"></div>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 pt-1">
+              ${stats.subs.slice(0, 3).map((s) => `
+                <div class="flex items-center justify-between gap-2 text-[11px] bg-white/85 rounded-lg px-2.5 py-1.5 border border-slate-200/80">
+                  <span class="truncate font-semibold ${s.status === "Completed" ? "line-through text-slate-400" : "text-slate-800"}">${esc(s.title)}</span>
+                  <span class="badge ${statusBadgeClass(s.status || "Pending")} !text-[9px] !py-0.5 !px-1.5 shrink-0">${esc(s.status || "Pending")}</span>
+                </div>
+              `).join("")}
+              ${stats.total > 3 ? `<div class="text-[10.5px] font-bold text-slate-500 px-1">+${stats.total - 3} more sub-headings</div>` : ""}
+              ${stats.total === 0 ? `<div class="text-[10.5px] text-slate-400 px-1">No sub-headings yet — click "Sub-Headings" to break down this plan.</div>` : ""}
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-200/80 flex items-center justify-between gap-2">
+            <button class="px-2.5 py-1.5 rounded-lg text-white text-[11px] font-extrabold flex items-center gap-1 shadow-xs" style="background:${esc(color)};" data-plan-subs="${esc(p.id)}">
+              <i data-lucide="list-tree" class="w-3.5 h-3.5"></i>
+              <span>Sub-Headings (${stats.total})</span>
+            </button>
+            <div class="flex items-center gap-1.5">
+              <button class="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700" data-plan-edit="${esc(p.id)}" title="Edit Plan & Color"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700" data-plan-del="${esc(p.id)}" title="Delete Plan"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+      }).join("")
+      : `<div class="col-span-full glass-card-admin p-10 text-center text-slate-400 text-xs">No company plans or vision targets yet. Click "+ New Plan" to create your first roadmap heading with color &amp; sub-headings!</div>`;
+
+    document.querySelectorAll("[data-plan-status]").forEach((sel) => {
+      sel.onchange = async () => {
+        const plan = state.planning.find((x) => x.id === sel.dataset.planStatus);
+        if (!plan) return;
+        const prev = plan.status;
+        const updated = { ...plan, status: sel.value, updatedAt: nowIso() };
+        const res = await upsertCloudItem("planning", updated);
+        if (!res.ok) {
+          sel.value = prev;
+          return toast(res.message || "Could not update plan status.", "err");
+        }
+        Object.assign(plan, updated);
+        writeJson(KEYS.planning, state.planning, true);
+        logAudit("PLANNING", "STATUS", `Changed plan "${plan.heading}" status to ${sel.value}`);
+        renderCurrentSection();
+        toast("Plan status updated.");
+      };
+    });
+    document.querySelectorAll("[data-plan-subs]").forEach((b) => b.onclick = () => openPlanSubHeadingsModal(b.dataset.planSubs));
+    document.querySelectorAll("[data-plan-edit]").forEach((b) => b.onclick = () => openPlanModal(state.planning.find((x) => x.id === b.dataset.planEdit)));
+    document.querySelectorAll("[data-plan-del]").forEach((b) => b.onclick = async () => {
+      if (!canDelete()) return toast("Delete permission disabled.", "err");
+      const id = b.dataset.planDel;
+      const plan = state.planning.find((x) => x.id === id);
+      if (!plan || !confirm(`Permanently delete plan "${plan.heading}"?`)) return;
+      const delRes = await deleteCloudItem("planning", id);
+      if (!delRes.ok) return toast(delRes.message || "Could not delete plan.", "err");
+      state.planning = state.planning.filter((x) => x.id !== id);
+      writeJson(KEYS.planning, state.planning, true);
+      logAudit("PLANNING", "DELETE", `Deleted plan "${plan.heading}"`);
+      renderCurrentSection();
+      toast("Plan deleted permanently.");
+    });
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function openPlanModal(existing = null) {
+    const p = existing || {};
+    const initialColor = p.color || nextPlanColor();
+    openModal(existing ? "Edit Plan & Vision" : "Create New Plan / Target", `
+      <form id="modal-plan-form" class="space-y-3">
+        <div><label class="block text-xs font-bold mb-1">Main Plan Heading / Vision *</label><input name="heading" required class="input-admin" value="${esc(p.heading || "")}" placeholder="e.g. Reach 50 Active SaaS Clients in 2027"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label class="block text-xs font-bold mb-1">Category</label>
+            <select name="category" class="input-admin">
+              ${["Vision", "Target", "Product", "Marketing", "Hiring", "Sales", "Operations"].map((c) => `<option value="${c}" ${(p.category || "Vision") === c ? "selected" : ""}>${c}</option>`).join("")}
+            </select>
+          </div>
+          <div><label class="block text-xs font-bold mb-1">Status</label>
+            <select name="status" class="input-admin">
+              ${["Going", "Pending", "Completed"].map((s) => `<option value="${s}" ${(p.status || "Pending") === s ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </div>
+          <div><label class="block text-xs font-bold mb-1">Priority</label>
+            <select name="priority" class="input-admin">
+              ${["High", "Medium", "Low"].map((pr) => `<option value="${pr}" ${(p.priority || "High") === pr ? "selected" : ""}>${pr}</option>`).join("")}
+            </select>
+          </div>
+          <div><label class="block text-xs font-bold mb-1">Target Date &amp; Time</label><input name="targetDate" type="datetime-local" class="input-admin" value="${esc(toLocalDateTimeInput(p.targetDate || nowIso()))}"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1.5">Plan Card Color (Auto-assigned or Customize)</label>
+          <div class="flex flex-wrap items-center gap-2">
+            ${PLAN_COLORS.map((c) => `
+              <button type="button" class="w-7 h-7 rounded-full border-2 border-white shadow-sm transition-transform hover:scale-110" style="background:${c.hex};" data-color-swatch="${c.hex}" title="${c.name}"></button>
+            `).join("")}
+            <input type="color" name="color" id="plan-color-input" value="${esc(initialColor)}" class="w-9 h-8 rounded-lg border border-slate-200 cursor-pointer bg-white p-0.5">
+            <button type="button" id="plan-auto-color-btn" class="btn-secondary !py-1 !px-2.5 !text-[11px]">Auto Color</button>
+          </div>
+        </div>
+        <div><label class="block text-xs font-bold mb-1">Owner / Responsible Lead</label><input name="owner" class="input-admin" value="${esc(p.owner || "")}" placeholder="e.g. Leadership Team"></div>
+        <div><label class="block text-xs font-bold mb-1">Plan Description / Vision Notes</label><textarea name="description" rows="2" class="input-admin" placeholder="Describe the goal, KPIs, or expected outcome...">${esc(p.description || "")}</textarea></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn-secondary" id="m-cancel">Cancel</button>
+          <button type="submit" class="btn-primary">${existing ? "Save Plan" : "Create Plan"}</button>
+        </div>
+      </form>
+    `, (body) => {
+      const colorInp = body.querySelector("#plan-color-input");
+      body.querySelectorAll("[data-color-swatch]").forEach((btn) => {
+        btn.onclick = () => { colorInp.value = btn.dataset.colorSwatch; };
+      });
+      body.querySelector("#plan-auto-color-btn").onclick = () => {
+        colorInp.value = PLAN_COLORS[Math.floor(Math.random() * PLAN_COLORS.length)].hex;
+      };
+      body.querySelector("#m-cancel").onclick = closeModal;
+      body.querySelector("#modal-plan-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const dtRaw = String(fd.get("targetDate") || "");
+        const obj = {
+          heading: String(fd.get("heading")).trim(),
+          category: String(fd.get("category")),
+          status: String(fd.get("status")),
+          priority: String(fd.get("priority")),
+          targetDate: dtRaw ? new Date(dtRaw).toISOString() : nowIso(),
+          color: String(fd.get("color") || initialColor),
+          owner: String(fd.get("owner") || "").trim(),
+          description: String(fd.get("description") || "").trim()
+        };
+        if (existing) {
+          const updated = { ...existing, ...obj, id: existing.id, subHeadings: Array.isArray(existing.subHeadings) ? existing.subHeadings : [], updatedAt: nowIso() };
+          const res = await upsertCloudItem("planning", updated);
+          if (!res.ok) return toast(res.message || "Could not update plan.", "err");
+          Object.assign(existing, updated);
+          logAudit("PLANNING", "UPDATE", `Updated plan "${obj.heading}" (${obj.status})`);
+        } else {
+          const item = { id: uid("PLN"), ...obj, subHeadings: [], createdAt: nowIso(), updatedAt: nowIso() };
+          const res = await upsertCloudItem("planning", item);
+          if (!res.ok) return toast(res.message || "Could not create plan.", "err");
+          state.planning.unshift(item);
+          logAudit("PLANNING", "CREATE", `Created plan "${obj.heading}" (${obj.category}, ${obj.status})`);
+        }
+        writeJson(KEYS.planning, state.planning, true);
+        closeModal();
+        renderCurrentSection();
+        toast(existing ? "Plan updated & synced." : "Plan created with custom color!");
+      };
+    });
+  }
+
+  function openPlanSubHeadingsModal(planId, editSubId = null) {
+    const plan = state.planning.find((x) => x.id === planId);
+    if (!plan) return;
+    if (!Array.isArray(plan.subHeadings)) plan.subHeadings = [];
+    const color = plan.color || "#2563eb";
+    const stats = planSubStats(plan);
+    const editingSub = editSubId ? plan.subHeadings.find((s) => s.id === editSubId) : null;
+
+    openModal(`Sub-Headings — ${plan.heading}`, `
+      <div class="space-y-4">
+        <div class="p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs" style="background:${hexToRgba(color, 0.08)};border-color:${hexToRgba(color, 0.3)};">
+          <div>
+            <div class="font-extrabold text-slate-900">${esc(plan.category)} • <span class="badge ${statusBadgeClass(plan.status || "Pending")}">${esc(plan.status || "Pending")}</span></div>
+            <div class="text-[11px] text-slate-600 mt-1">Completed: <strong>${stats.done}/${stats.total} (${stats.pct}%)</strong> • Going: <strong>${stats.going}</strong> • Pending: <strong>${stats.pending}</strong></div>
+          </div>
+          <div class="text-[10.5px] font-mono text-slate-500">Target: ${formatISTDay(plan.targetDate || plan.createdAt)}</div>
+        </div>
+
+        <form id="plan-sub-form" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="text-xs font-extrabold text-slate-900">${editingSub ? "Edit Sub-Heading" : "+ Add Sub-Heading / Action Step"}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div><label class="block text-[11px] font-bold mb-1">Sub-Heading Title *</label><input name="title" required class="input-admin" value="${esc(editingSub?.title || "")}" placeholder="e.g. Launch LinkedIn outreach campaign"></div>
+            <div><label class="block text-[11px] font-bold mb-1">Status</label>
+              <select name="status" class="input-admin">
+                ${["Pending", "Going", "Completed"].map((s) => `<option value="${s}" ${(editingSub?.status || "Pending") === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div class="sm:col-span-2"><label class="block text-[11px] font-bold mb-1">Target Date &amp; Time</label><input name="dueDate" type="datetime-local" class="input-admin" value="${esc(toLocalDateTimeInput(editingSub?.dueDate || plan.targetDate || nowIso()))}"></div>
+          </div>
+          <div><label class="block text-[11px] font-bold mb-1">Details / Notes</label><textarea name="details" rows="2" class="input-admin" placeholder="Optional details, milestone notes, or responsible member...">${esc(editingSub?.details || "")}</textarea></div>
+          <div class="flex justify-end gap-2">
+            ${editingSub ? `<button type="button" id="plan-sub-cancel-edit" class="btn-secondary !py-1.5 !px-3 !text-xs">Cancel Edit</button>` : ""}
+            <button type="submit" class="btn-primary !py-2 !px-4 !text-xs" style="background:${esc(color)};">${editingSub ? "Save Sub-Heading" : "Add Sub-Heading"}</button>
+          </div>
+        </form>
+
+        <div class="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+          ${stats.subs.length ? stats.subs.map((s) => `
+            <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="font-extrabold text-sm ${s.status === "Completed" ? "line-through text-slate-400" : "text-slate-900"}">${esc(s.title)}</div>
+                  <div class="text-[10.5px] font-mono text-slate-500 mt-0.5">${formatISTDay(s.dueDate || s.createdAt)}</div>
+                </div>
+                <select class="input-admin !py-1 !px-2 !text-[10.5px] font-bold w-28" data-ps-status="${esc(s.id)}">
+                  ${["Pending", "Going", "Completed"].map((st) => `<option value="${st}" ${(s.status || "Pending") === st ? "selected" : ""}>${st}</option>`).join("")}
+                </select>
+              </div>
+              ${s.details ? `<p class="text-xs text-slate-600">${esc(s.details)}</p>` : ""}
+              <div class="flex justify-end gap-1.5 pt-1">
+                <button type="button" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700" data-ps-edit="${esc(s.id)}" title="Edit"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+                ${canDelete() ? `<button type="button" class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700" data-ps-del="${esc(s.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
+              </div>
+            </div>
+          `).join("") : `<div class="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">No sub-headings added yet. Break this plan into steps above!</div>`}
+        </div>
+      </div>
+    `, (body) => {
+      const cancelBtn = body.querySelector("#plan-sub-cancel-edit");
+      if (cancelBtn) cancelBtn.onclick = () => openPlanSubHeadingsModal(planId, null);
+
+      body.querySelector("#plan-sub-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const dtRaw = String(fd.get("dueDate") || "");
+        const dueIso = dtRaw ? new Date(dtRaw).toISOString() : nowIso();
+        const nextSubs = [...plan.subHeadings];
+        if (editingSub) {
+          const idx = nextSubs.findIndex((s) => s.id === editingSub.id);
+          if (idx !== -1) {
+            nextSubs[idx] = {
+              ...nextSubs[idx],
+              title: String(fd.get("title")).trim(),
+              status: String(fd.get("status") || "Pending"),
+              dueDate: dueIso,
+              details: String(fd.get("details") || "").trim(),
+              updatedAt: nowIso()
+            };
+          }
+        } else {
+          nextSubs.push({
+            id: uid("SUB"),
+            title: String(fd.get("title")).trim(),
+            status: String(fd.get("status") || "Pending"),
+            dueDate: dueIso,
+            details: String(fd.get("details") || "").trim(),
+            createdAt: nowIso(),
+            updatedAt: nowIso()
+          });
+        }
+        const updatedPlan = { ...plan, subHeadings: nextSubs, updatedAt: nowIso() };
+        const res = await upsertCloudItem("planning", updatedPlan);
+        if (!res.ok) return toast(res.message || "Could not save sub-heading.", "err");
+        Object.assign(plan, updatedPlan);
+        writeJson(KEYS.planning, state.planning, true);
+        logAudit("PLANNING", editingSub ? "SUB_UPDATE" : "SUB_ADD", `${editingSub ? "Updated" : "Added"} sub-heading "${fd.get("title")}" under "${plan.heading}"`);
+        renderCurrentSection();
+        openPlanSubHeadingsModal(planId, null);
+        toast(editingSub ? "Sub-heading updated." : "Sub-heading added!");
+      };
+
+      body.querySelectorAll("[data-ps-status]").forEach((sel) => {
+        sel.onchange = async () => {
+          const nextSubs = plan.subHeadings.map((s) => s.id === sel.dataset.psStatus ? { ...s, status: sel.value, updatedAt: nowIso() } : s);
+          const updatedPlan = { ...plan, subHeadings: nextSubs, updatedAt: nowIso() };
+          const res = await upsertCloudItem("planning", updatedPlan);
+          if (!res.ok) return toast(res.message || "Could not update status.", "err");
+          Object.assign(plan, updatedPlan);
+          writeJson(KEYS.planning, state.planning, true);
+          logAudit("PLANNING", "SUB_STATUS", `Updated sub-heading status to "${sel.value}" under "${plan.heading}"`);
+          renderCurrentSection();
+          openPlanSubHeadingsModal(planId, null);
+          toast("Sub-heading status updated.");
+        };
+      });
+
+      body.querySelectorAll("[data-ps-edit]").forEach((b) => b.onclick = () => openPlanSubHeadingsModal(planId, b.dataset.psEdit));
+      body.querySelectorAll("[data-ps-del]").forEach((b) => b.onclick = async () => {
+        if (!canDelete()) return toast("Delete permission disabled.", "err");
+        if (!confirm("Delete this sub-heading?")) return;
+        const nextSubs = plan.subHeadings.filter((s) => s.id !== b.dataset.psDel);
+        const updatedPlan = { ...plan, subHeadings: nextSubs, updatedAt: nowIso() };
+        const res = await upsertCloudItem("planning", updatedPlan);
+        if (!res.ok) return toast(res.message || "Could not delete sub-heading.", "err");
+        Object.assign(plan, updatedPlan);
+        writeJson(KEYS.planning, state.planning, true);
+        logAudit("PLANNING", "SUB_DELETE", `Deleted sub-heading under "${plan.heading}"`);
+        renderCurrentSection();
+        openPlanSubHeadingsModal(planId, null);
+        toast("Sub-heading deleted.");
+      });
     });
   }
 
@@ -1718,16 +2375,22 @@
           skills: fd.get("skills"), notes: fd.get("notes"), resumeMeta
         };
         if (existing) {
-          Object.assign(existing, obj, { updatedAt: nowIso() });
+          const updated = { ...existing, ...obj, id: existing.id, updatedAt: nowIso() };
+          const res = await upsertCloudItem("members", updated);
+          if (!res.ok) return toast(res.message || "Could not update member.", "err");
+          Object.assign(existing, updated);
           logAudit("MEMBERS", "UPDATE", `Updated member "${obj.name}" (${obj.role})`);
         } else {
-          state.members.unshift({ id: memberId, ...obj, createdAt: nowIso(), updatedAt: nowIso() });
+          const item = { id: memberId, ...obj, createdAt: nowIso(), updatedAt: nowIso() };
+          const res = await upsertCloudItem("members", item);
+          if (!res.ok) return toast(res.message || "Could not add member.", "err");
+          state.members.unshift(item);
           logAudit("MEMBERS", "CREATE", `Added team member "${obj.name}" (${obj.role})${resumeMeta ? " with resume" : ""}`);
         }
-        writeJson(KEYS.members, state.members);
+        writeJson(KEYS.members, state.members, true);
         closeModal();
         renderCurrentSection();
-        toast("Member saved.");
+        toast("Member saved & synced.");
       };
     });
   }
@@ -1965,7 +2628,7 @@
 
     $("storage-status-box").innerHTML = `
       <div class="font-extrabold text-slate-900 mb-1">Live Cloud Sync Status</div>
-      <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance: <strong>${state.finance.length}</strong> &bull; Projects: <strong>${state.projects.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Admins: <strong>${state.admins.length}</strong></div>
+      <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance: <strong>${state.finance.length}</strong> &bull; Projects: <strong>${state.projects.length}</strong> &bull; Plans: <strong>${state.planning.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Admins: <strong>${state.admins.length}</strong></div>
       <div class="mt-2 p-2.5 rounded-lg text-[11px] font-semibold ${isCloudLive() ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-900 border border-amber-200"}">
         ${isCloudLive()
           ? `✓ ${state.leadsStorage === "mongodb" ? "MongoDB Atlas" : "Cloud KV"} Connected! All laptops, mobiles & admins share the exact same live data.`
@@ -1982,6 +2645,7 @@
       clients: state.clients,
       finance: state.finance,
       projects: state.projects,
+      planning: state.planning,
       members: state.members,
       audit: state.audit,
       settings: state.settings
@@ -2007,6 +2671,7 @@
         if (Array.isArray(d.clients)) { state.clients = d.clients; writeJson(KEYS.clients, d.clients); }
         if (Array.isArray(d.finance)) { state.finance = d.finance; writeJson(KEYS.finance, d.finance); }
         if (Array.isArray(d.projects)) { state.projects = d.projects; writeJson(KEYS.projects, d.projects); }
+        if (Array.isArray(d.planning)) { state.planning = d.planning; writeJson(KEYS.planning, d.planning); }
         if (Array.isArray(d.members)) { state.members = d.members; writeJson(KEYS.members, d.members); }
         if (d.settings) { state.settings = { ...DEFAULT_SETTINGS, ...d.settings }; writeJson(KEYS.settings, state.settings); }
         logAudit("SETTINGS", "RESTORE", `Restored JSON backup from ${file.name}`);
@@ -2233,16 +2898,67 @@
   function exportProjectsPdf() {
     const { doc, startY } = createPdfDoc("Engineering Projects Pipeline", [
       ["Total Projects", state.projects.length],
-      ["Delivered", state.projects.filter((p) => p.stage === "Delivered").length]
+      ["Delivered", state.projects.filter((p) => p.stage === "Delivered").length],
+      ["Total Updates", state.projects.reduce((s, p) => s + (Array.isArray(p.updates) ? p.updates.length : 0), 0)]
     ]);
     doc.autoTable({
       startY,
-      head: [["Project", "Client", "Stage", "Progress", "Deadline", "Lead"]],
-      body: state.projects.map((p) => [p.title, p.clientName, p.stage, `${p.progress || 0}%`, p.deadline || "-", p.lead || "-"]),
-      styles: { fontSize: 8, cellPadding: 2.8 },
+      head: [["Project", "Client", "Stage", "Progress", "Updates", "Deadline", "Lead"]],
+      body: state.projects.map((p) => [
+        p.title, p.clientName, p.stage, `${p.progress || 0}%`,
+        String(Array.isArray(p.updates) ? p.updates.length : 0), p.deadline || "-", p.lead || "-"
+      ]),
+      styles: { fontSize: 7.8, cellPadding: 2.5 },
       headStyles: { fillColor: [79, 70, 229] }
     });
     finalizePdf(doc, `aetherovate-projects-${dateOnly()}.pdf`);
+  }
+
+  function exportProjectUpdatesPdf(projectId) {
+    const p = state.projects.find((x) => x.id === projectId);
+    if (!p) return;
+    const stats = projectUpdatesStats(p);
+    const { doc, startY } = createPdfDoc(`Project Updates — ${p.title}`, [
+      ["Client", p.clientName || "-"],
+      ["Stage", p.stage || "-"],
+      ["Total Updates", stats.total],
+      ["Pending / Going", `${stats.pending} / ${stats.going}`]
+    ]);
+    doc.autoTable({
+      startY,
+      head: [["Date & Day (IST)", "Update Heading", "Status", "Assigned", "Details", "Link"]],
+      body: stats.list.map((u) => [
+        formatISTDay(u.requestedAt || u.createdAt), u.title, u.status || "Pending", u.assignedTo || "-", u.details || "-", u.link || "-"
+      ]),
+      styles: { fontSize: 7.2, cellPadding: 2.3 },
+      headStyles: { fillColor: [37, 99, 235] }
+    });
+    finalizePdf(doc, `aetherovate-updates-${p.id}.pdf`);
+  }
+
+  function exportPlanningPdf() {
+    const { doc, startY } = createPdfDoc("Company Planning, Targets & Vision", [
+      ["Total Plans", state.planning.length],
+      ["Going", state.planning.filter((p) => p.status === "Going").length],
+      ["Pending", state.planning.filter((p) => (p.status || "Pending") === "Pending").length],
+      ["Completed", state.planning.filter((p) => p.status === "Completed").length]
+    ]);
+    const rows = [];
+    state.planning.forEach((p) => {
+      const st = planSubStats(p);
+      rows.push([p.heading, p.category || "-", p.priority || "-", p.status || "Pending", formatISTDay(p.targetDate || p.createdAt), `${st.done}/${st.total} (${st.pct}%)`]);
+      st.subs.forEach((s) => {
+        rows.push([`  ↳ ${s.title}`, "Sub-Heading", "-", s.status || "Pending", formatISTDay(s.dueDate || s.createdAt), s.details || "-"]);
+      });
+    });
+    doc.autoTable({
+      startY,
+      head: [["Heading / Sub-Heading", "Type / Category", "Priority", "Status", "Target Date (IST)", "Progress / Notes"]],
+      body: rows,
+      styles: { fontSize: 7.2, cellPadding: 2.3 },
+      headStyles: { fillColor: [15, 23, 42] }
+    });
+    finalizePdf(doc, `aetherovate-planning-roadmap-${dateOnly()}.pdf`);
   }
 
   function exportMembersPdf() {
@@ -2287,6 +3003,7 @@
       clients: exportClientsPdf,
       finance: exportFinancePdf,
       projects: exportProjectsPdf,
+      planning: exportPlanningPdf,
       members: exportMembersPdf,
       audit: exportAuditPdf
     };
@@ -2368,6 +3085,14 @@
 
     $("add-project-btn").onclick = () => openProjectModal();
     $("pdf-projects-btn").onclick = exportProjectsPdf;
+    if ($("project-search")) $("project-search").oninput = renderProjects;
+    if ($("project-filter-stage")) $("project-filter-stage").onchange = renderProjects;
+
+    if ($("add-plan-btn")) $("add-plan-btn").onclick = () => openPlanModal();
+    if ($("pdf-planning-btn")) $("pdf-planning-btn").onclick = exportPlanningPdf;
+    if ($("plan-search")) $("plan-search").oninput = renderPlanning;
+    if ($("plan-filter-status")) $("plan-filter-status").onchange = renderPlanning;
+    if ($("plan-filter-cat")) $("plan-filter-cat").onchange = renderPlanning;
 
     $("add-member-btn").onclick = () => openMemberModal();
     $("pdf-members-btn").onclick = exportMembersPdf;
@@ -2380,18 +3105,23 @@
     $("audit-filter-module").onchange = renderAudit;
     $("pdf-audit-btn").onclick = exportAuditPdf;
 
-    $("settings-form").onsubmit = (e) => {
+    $("settings-form").onsubmit = async (e) => {
       e.preventDefault();
-      state.settings = {
+      const nextSettings = {
         company: $("set-company").value.trim(),
         email: $("set-email").value.trim(),
         phone: $("set-phone").value.trim(),
         address: $("set-address").value.trim(),
         website: $("set-website").value.trim()
       };
-      writeJson(KEYS.settings, state.settings);
+      if (state.session && state.session.sessionToken && window.location.protocol !== "file:") {
+        const ok = await pushCollectionToCloud("settings", nextSettings);
+        if (!ok) return toast("Could not save company profile to Cloud.", "err");
+      }
+      state.settings = nextSettings;
+      writeJson(KEYS.settings, state.settings, true);
       logAudit("SETTINGS", "UPDATE", "Updated company letterhead profile");
-      toast("Company profile saved.");
+      toast("Company profile saved & synced.");
     };
 
     if ($("push-cloud-btn")) $("push-cloud-btn").onclick = () => pushAllLocalToCloud(false);
