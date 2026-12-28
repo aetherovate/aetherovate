@@ -92,6 +92,7 @@
           <button class="nav-btn" data-section="projects"><i data-lucide="kanban-square" class="w-4 h-4"></i><span>Projects Pipeline</span></button>
           <button class="nav-btn" data-section="planning"><i data-lucide="target" class="w-4 h-4"></i><span>Planning &amp; Vision</span></button>
           <button class="nav-btn" data-section="members"><i data-lucide="users" class="w-4 h-4"></i><span>Team Members</span></button>
+          <button class="nav-btn" data-section="careers"><i data-lucide="user-check" class="w-4 h-4"></i><span>Careers &amp; Hiring</span><span id="nav-careers-badge" class="ml-auto px-2 py-0.5 text-[10px] rounded-full bg-emerald-500 text-white font-extrabold hidden">0</span></button>
           <button class="nav-btn" data-section="admins"><i data-lucide="shield" class="w-4 h-4"></i><span>Admins &amp; Roles</span></button>
           <button class="nav-btn" data-section="audit"><i data-lucide="history" class="w-4 h-4"></i><span>Activity Audit Log</span></button>
           <button class="nav-btn" data-section="settings"><i data-lucide="settings" class="w-4 h-4"></i><span>Settings &amp; Backup</span></button>
@@ -381,6 +382,30 @@
           <div id="members-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
         </section>
 
+        <!-- 6B. CAREERS & JOB APPLICATIONS -->
+        <section id="view-careers" class="section-view space-y-4">
+          <div id="careers-summary-strip" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+          <div class="glass-card-admin p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 flex-1">
+              <input type="text" id="career-search" placeholder="Search applicant, role, city, skills, email..." class="input-admin sm:max-w-xs">
+              <select id="career-filter-status" class="input-admin sm:w-40">
+                <option value="all">All Status</option>
+                <option value="New">New</option>
+                <option value="Reviewing">Reviewing</option>
+                <option value="Shortlisted">Shortlisted</option>
+                <option value="Interview">Interview</option>
+                <option value="Hired">Hired</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <a href="/careers" target="_blank" rel="noopener noreferrer" class="btn-secondary"><i data-lucide="external-link" class="w-3.5 h-3.5 text-blue-600"></i><span>Live Page</span></a>
+              <button id="pdf-careers-btn" class="btn-secondary"><i data-lucide="file-text" class="w-3.5 h-3.5 text-rose-600"></i><span>PDF</span></button>
+            </div>
+          </div>
+          <div id="careers-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </section>
+
         <!-- 7. ADMINS & ROLES -->
         <section id="view-admins" class="section-view space-y-4">
           <div class="glass-card-admin p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -407,6 +432,7 @@
                 <option value="PROJECTS">Projects</option>
                 <option value="PLANNING">Planning</option>
                 <option value="MEMBERS">Members</option>
+                <option value="CAREERS">Careers</option>
                 <option value="ADMINS">Admins</option>
                 <option value="EXPORT">PDF Export</option>
               </select>

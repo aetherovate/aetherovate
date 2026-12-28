@@ -9,7 +9,7 @@ const SECRET = process.env.ADMIN_SESSION_SECRET || process.env.OTP_SECRET || "ae
 const DB_NAME = process.env.MONGODB_DB || "aetherovate";
 const TMP_STORE_FILE = path.join("/tmp", "aetherovate_cloud_store_v2.json");
 
-const COLLECTIONS = ["leads", "clients", "finance", "projects", "planning", "members", "admins", "audit", "settings"];
+const COLLECTIONS = ["leads", "clients", "finance", "projects", "planning", "members", "careers", "admins", "audit", "settings"];
 
 function sha256(str) {
   return crypto.createHash("sha256").update(String(str)).digest("hex");
@@ -340,7 +340,7 @@ function getOwnerMeta() {
     emailHash: process.env.OWNER_EMAIL ? sha256(`${SALT}:${process.env.OWNER_EMAIL.trim().toLowerCase()}`) : OWNER_EMAIL_HASH,
     passwordHash: process.env.OWNER_PASSWORD ? sha256(`${SALT}:${process.env.OWNER_PASSWORD}`) : OWNER_PASS_HASH,
     role: "Super Admin (Owner)",
-    permissions: ["dashboard", "leads", "clients", "finance", "projects", "planning", "members", "admins", "audit", "settings"],
+    permissions: ["dashboard", "leads", "clients", "finance", "projects", "planning", "members", "careers", "admins", "audit", "settings"],
     canDelete: true,
     isOwner: true,
     locked: true,

@@ -15,6 +15,7 @@
     projects: "aetherovate_projects_v1",
     planning: "aetherovate_planning_v1",
     members: "aetherovate_members_v1",
+    careers: "aetherovate_careers_v1",
     admins: "aetherovate_admins_v1",
     audit: "aetherovate_audit_v1",
     settings: "aetherovate_settings_v1",
@@ -29,6 +30,7 @@
     { id: "projects", label: "Projects" },
     { id: "planning", label: "Planning" },
     { id: "members", label: "Members" },
+    { id: "careers", label: "Careers" },
     { id: "admins", label: "Admins" },
     { id: "audit", label: "Audit Log" },
     { id: "settings", label: "Settings" }
@@ -52,6 +54,7 @@
     projects: [],
     planning: [],
     members: [],
+    careers: [],
     admins: [],
     audit: [],
     settings: { ...DEFAULT_SETTINGS },
@@ -163,6 +166,7 @@
     [KEYS.projects]: "projects",
     [KEYS.planning]: "planning",
     [KEYS.members]: "members",
+    [KEYS.careers]: "careers",
     [KEYS.settings]: "settings"
   };
 
@@ -424,6 +428,7 @@
     state.projects = readJson(KEYS.projects, []);
     state.planning = readJson(KEYS.planning, []);
     state.members = readJson(KEYS.members, []);
+    state.careers = readJson(KEYS.careers, []);
     state.admins = readJson(KEYS.admins, []);
     state.audit = readJson(KEYS.audit, []);
     state.settings = { ...DEFAULT_SETTINGS, ...readJson(KEYS.settings, {}) };
@@ -676,10 +681,10 @@
       // Auto-migrate ONLY once on first empty database connection (never after intentional deletes)
       const cloudTotal =
         (d.leads?.length || 0) + (d.clients?.length || 0) + (d.finance?.length || 0) +
-        (d.projects?.length || 0) + (d.planning?.length || 0) + (d.members?.length || 0);
+        (d.projects?.length || 0) + (d.planning?.length || 0) + (d.members?.length || 0) + (d.careers?.length || 0);
       const localTotal =
         state.leads.length + state.clients.length + state.finance.length +
-        state.projects.length + state.planning.length + state.members.length;
+        state.projects.length + state.planning.length + state.members.length + state.careers.length;
       const alreadyMigrated = localStorage.getItem("aeth_initial_cloud_migrated") === "1";
 
       if (cloudTotal === 0 && localTotal > 0 && isCloudLive() && !alreadyMigrated) {
@@ -695,6 +700,7 @@
         state.projects = Array.isArray(d.projects) ? d.projects : [];
         state.planning = Array.isArray(d.planning) ? d.planning : [];
         state.members = Array.isArray(d.members) ? d.members : [];
+        state.careers = Array.isArray(d.careers) ? d.careers : [];
         state.admins = Array.isArray(d.admins) && d.admins.length ? d.admins : state.admins;
         // Refresh active admin permissions/canDelete live if Owner edited their role
         if (state.session && !state.session.isOwner) {
@@ -718,6 +724,7 @@
         writeJson(KEYS.projects, state.projects, true);
         writeJson(KEYS.planning, state.planning, true);
         writeJson(KEYS.members, state.members, true);
+        writeJson(KEYS.careers, state.careers, true);
         writeJson(KEYS.admins, state.admins, true);
         writeJson(KEYS.audit, state.audit, true);
         writeJson(KEYS.settings, state.settings, true);
@@ -751,6 +758,7 @@
             projects: state.projects,
             planning: state.planning,
             members: state.members,
+            careers: state.careers,
             audit: state.audit,
             settings: state.settings
           }
@@ -771,9 +779,16 @@
   function updateLeadsBadge() {
     const count = state.leads.filter((l) => l.status === "New").length;
     const badge = $("nav-leads-badge");
-    if (!badge) return;
-    badge.textContent = String(count);
-    badge.classList.toggle("hidden", count === 0);
+    if (badge) {
+      badge.textContent = String(count);
+      badge.classList.toggle("hidden", count === 0);
+    }
+    const cCount = state.careers.filter((c) => (c.status || "New") === "New").length;
+    const cBadge = $("nav-careers-badge");
+    if (cBadge) {
+      cBadge.textContent = String(cCount);
+      cBadge.classList.toggle("hidden", cCount === 0);
+    }
   }
 
   // =========================================================
@@ -787,6 +802,7 @@
     projects: "Engineering Projects Pipeline",
     planning: "Company Planning & Vision",
     members: "Startup Team Members",
+    careers: "Careers & Job Applications",
     admins: "Admins & Role Permissions",
     audit: "Activity Audit Log",
     settings: "Settings & Backup"
@@ -819,6 +835,7 @@
     if (state.activeSection === "projects") renderProjects();
     if (state.activeSection === "planning") renderPlanning();
     if (state.activeSection === "members") renderMembers();
+    if (state.activeSection === "careers") renderCareers();
     if (state.activeSection === "admins") renderAdmins();
     if (state.activeSection === "audit") renderAudit();
     if (state.activeSection === "settings") renderSettings();
@@ -1033,10 +1050,10 @@
 
   function statusBadgeClass(st) {
     const s = String(st || "").toLowerCase();
-    if (["new", "onboarding", "proposal sent", "ui/ux", "going"].includes(s)) return "bg-blue-100 text-blue-800 border border-blue-200";
-    if (["contacted", "in progress", "review", "qa", "frontend", "backend", "pending"].includes(s)) return "bg-amber-100 text-amber-800 border border-amber-200";
-    if (["won", "completed", "delivered", "active", "income"].includes(s)) return "bg-emerald-100 text-emerald-800 border border-emerald-200";
-    if (["lost", "on hold", "inactive", "expense"].includes(s)) return "bg-rose-100 text-rose-800 border border-rose-200";
+    if (["new", "onboarding", "proposal sent", "ui/ux", "going", "reviewing"].includes(s)) return "bg-blue-100 text-blue-800 border border-blue-200";
+    if (["contacted", "in progress", "review", "qa", "frontend", "backend", "pending", "shortlisted", "interview"].includes(s)) return "bg-amber-100 text-amber-800 border border-amber-200";
+    if (["won", "completed", "delivered", "active", "income", "hired"].includes(s)) return "bg-emerald-100 text-emerald-800 border border-emerald-200";
+    if (["lost", "on hold", "inactive", "expense", "rejected"].includes(s)) return "bg-rose-100 text-rose-800 border border-rose-200";
     return "bg-slate-100 text-slate-700 border border-slate-200";
   }
 
@@ -2298,8 +2315,10 @@
       : `<div class="col-span-full glass-card-admin p-10 text-center text-slate-400 text-xs">No team members added yet. Click "+ Add Member" to build your startup directory with resume uploads.</div>`;
 
     document.querySelectorAll("[data-resume-dl]").forEach((b) => b.onclick = async () => {
-      const rec = await getResumeFile(b.dataset.resumeDl);
-      if (!rec) return toast("Resume file not found in this browser.", "warn");
+      const mb = state.members.find((x) => x.id === b.dataset.resumeDl);
+      const resumeKey = (mb && mb.resumeMeta && mb.resumeMeta.resumeKey) || b.dataset.resumeDl;
+      const rec = await getResumeFile(resumeKey);
+      if (!rec) return toast("Resume file not found in cloud vault.", "warn");
       const a = document.createElement("a");
       a.href = rec.dataUrl;
       a.download = rec.name;
@@ -2388,11 +2407,239 @@
           logAudit("MEMBERS", "CREATE", `Added team member "${obj.name}" (${obj.role})${resumeMeta ? " with resume" : ""}`);
         }
         writeJson(KEYS.members, state.members, true);
+        writeJson(KEYS.careers, state.careers, true);
         closeModal();
         renderCurrentSection();
         toast("Member saved & synced.");
       };
     });
+  }
+
+  // =========================================================
+  // 6B. CAREERS & JOB APPLICATIONS MODULE (WITH RESUME VAULT)
+  // =========================================================
+  function renderCareers() {
+    const total = state.careers.length;
+    const newCnt = state.careers.filter((c) => (c.status || "New") === "New").length;
+    const shortCnt = state.careers.filter((c) => ["Shortlisted", "Interview"].includes(c.status)).length;
+    const hiredCnt = state.careers.filter((c) => c.status === "Hired").length;
+
+    $("careers-summary-strip").innerHTML = [
+      ["Total Applications", String(total), "text-slate-900"],
+      ["New (Unread)", String(newCnt), "text-blue-700"],
+      ["Shortlisted / Interview", String(shortCnt), "text-amber-700"],
+      ["Hired", String(hiredCnt), "text-emerald-700"]
+    ].map(([lbl, val, cls]) => `
+      <div class="glass-card-admin p-4">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${lbl}</div>
+        <div class="text-xl font-extrabold ${cls} mt-1">${val}</div>
+      </div>
+    `).join("");
+
+    const q = ($("career-search")?.value || "").trim().toLowerCase();
+    const st = $("career-filter-status")?.value || "all";
+
+    const filtered = state.careers.filter((c) => {
+      if (st !== "all" && (c.status || "New") !== st) return false;
+      if (!q) return true;
+      return [c.name, c.email, c.phone, c.role, c.city, c.skills, c.experience, c.message].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+
+    $("careers-grid").innerHTML = filtered.length
+      ? filtered.map((c) => {
+        const initials = (c.name || "AP").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+        const waDigits = String(c.phone || "").replace(/\D/g, "");
+        const waPhone = waDigits.length === 10 ? "91" + waDigits : waDigits;
+        const rKey = (c.resumeMeta && c.resumeMeta.resumeKey) || `career:${c.id}`;
+        return `
+        <div class="glass-card-admin p-5 space-y-3 flex flex-col justify-between">
+          <div class="space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0">${esc(initials)}</div>
+                <div class="min-w-0">
+                  <h4 class="text-sm font-extrabold text-slate-900 truncate">${esc(c.name)}</h4>
+                  <p class="text-[11px] font-bold text-indigo-700 truncate">${esc(c.role)}</p>
+                </div>
+              </div>
+              <select class="input-admin !py-1 !px-2 !text-[10.5px] font-bold w-28 shrink-0" data-cr-status="${esc(c.id)}">
+                ${["New", "Reviewing", "Shortlisted", "Interview", "Hired", "Rejected"].map((s) => `<option value="${s}" ${(c.status || "New") === s ? "selected" : ""}>${s}</option>`).join("")}
+              </select>
+            </div>
+            <div class="text-xs text-slate-600 space-y-1">
+              <div><strong>Exp:</strong> ${esc(c.experience || "-")} • <strong>City:</strong> ${esc(c.city || "-")}</div>
+              <div><strong>Phone:</strong> ${esc(c.phone)} • <strong>Email:</strong> ${esc(c.email)}</div>
+              ${c.expectedComp ? `<div><strong>Expected:</strong> ${esc(c.expectedComp)}</div>` : ""}
+              <div class="text-[10.5px] font-mono text-slate-500">Applied: ${formatISTDay(c.createdAt)}</div>
+              ${c.skills ? `<div class="pt-1 flex flex-wrap gap-1">${c.skills.split(",").map((s) => `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">${esc(s.trim())}</span>`).join("")}</div>` : ""}
+            </div>
+            <div class="p-2.5 rounded-xl bg-emerald-50/75 border border-emerald-200/80 flex items-center justify-between gap-2 text-xs">
+              <div class="truncate min-w-0">
+                <div class="font-bold text-emerald-900 truncate">${c.resumeMeta ? esc(c.resumeMeta.name) : "No Resume Attached"}</div>
+                ${c.resumeMeta ? `<div class="text-[10px] text-emerald-700">${(c.resumeMeta.size / 1024).toFixed(1)} KB • Cloud Vault</div>` : ""}
+              </div>
+              ${c.resumeMeta ? `<button class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold shrink-0" data-cr-resume="${esc(rKey)}" data-cr-name="${esc(c.resumeMeta.name)}">Download</button>` : ""}
+            </div>
+          </div>
+          <div class="pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              ${waPhone ? `<a href="https://wa.me/${waPhone}" target="_blank" rel="noopener noreferrer" class="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title="WhatsApp"><i data-lucide="message-circle" class="w-3.5 h-3.5"></i></a>` : ""}
+              ${c.portfolio ? `<a href="${esc(c.portfolio)}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10.5px] font-bold">Portfolio ↗</a>` : ""}
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10.5px] font-bold" data-cr-hire="${esc(c.id)}" title="Convert to Team Member">→ Member</button>
+              <button class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700" data-cr-view="${esc(c.id)}" title="Details & Notes"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>
+              ${canDelete() ? `<button class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700" data-cr-del="${esc(c.id)}" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ""}
+            </div>
+          </div>
+        </div>`;
+      }).join("")
+      : `<div class="col-span-full glass-card-admin p-10 text-center text-slate-400 text-xs">No job applications yet. Share <a href="/careers" target="_blank" class="text-blue-700 underline font-bold">aetherovate.in/careers</a> to receive applications with resumes here automatically!</div>`;
+
+    document.querySelectorAll("[data-cr-status]").forEach((sel) => {
+      sel.onchange = async () => {
+        const app = state.careers.find((x) => x.id === sel.dataset.crStatus);
+        if (!app) return;
+        const prev = app.status;
+        const updated = { ...app, status: sel.value, updatedAt: nowIso() };
+        const res = await upsertCloudItem("careers", updated);
+        if (!res.ok) {
+          sel.value = prev;
+          return toast(res.message || "Could not update applicant status.", "err");
+        }
+        Object.assign(app, updated);
+        writeJson(KEYS.careers, state.careers, true);
+        logAudit("CAREERS", "STATUS", `Changed "${app.name}" (${app.role}) status to ${sel.value}`);
+        renderCurrentSection();
+        toast("Applicant status updated & synced.");
+      };
+    });
+
+    document.querySelectorAll("[data-cr-resume]").forEach((b) => {
+      b.onclick = async () => {
+        toast("Fetching resume from cloud...", "ok");
+        const rec = await getResumeFile(b.dataset.crResume);
+        if (!rec || !rec.dataUrl) return toast("Resume file not found in cloud vault.", "warn");
+        const a = document.createElement("a");
+        a.href = rec.dataUrl;
+        a.download = b.dataset.crName || rec.name || "resume.pdf";
+        a.click();
+      };
+    });
+
+    document.querySelectorAll("[data-cr-view]").forEach((b) => {
+      b.onclick = () => openCareerModal(state.careers.find((x) => x.id === b.dataset.crView));
+    });
+
+    document.querySelectorAll("[data-cr-hire]").forEach((b) => {
+      b.onclick = () => convertApplicantToMember(b.dataset.crHire);
+    });
+
+    document.querySelectorAll("[data-cr-del]").forEach((b) => {
+      b.onclick = async () => {
+        if (!canDelete()) return toast("Delete permission disabled.", "err");
+        const id = b.dataset.crDel;
+        const app = state.careers.find((x) => x.id === id);
+        if (!app || !confirm(`Permanently delete application from "${app.name}"?`)) return;
+        const delRes = await deleteCloudItem("careers", id);
+        if (!delRes.ok) return toast(delRes.message || "Could not delete application.", "err");
+        await deleteResumeFile(`career:${id}`);
+        state.careers = state.careers.filter((x) => x.id !== id);
+        writeJson(KEYS.careers, state.careers, true);
+        logAudit("CAREERS", "DELETE", `Deleted application from "${app.name}" (${app.role})`);
+        renderCurrentSection();
+        toast("Application permanently deleted.");
+      };
+    });
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function openCareerModal(app) {
+    if (!app) return;
+    openModal(`Applicant — ${app.name}`, `
+      <form id="career-edit-form" class="space-y-3">
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+          <div><strong>Role:</strong> ${esc(app.role)} • <strong>Experience:</strong> ${esc(app.experience || "-")}</div>
+          <div><strong>Contact:</strong> ${esc(app.email)} • ${esc(app.phone)} • ${esc(app.city || "-")}</div>
+          <div><strong>Applied:</strong> ${formatISTDay(app.createdAt)}</div>
+          ${app.expectedComp ? `<div><strong>Expected:</strong> ${esc(app.expectedComp)}</div>` : ""}
+          ${app.portfolio ? `<div><strong>Portfolio:</strong> <a href="${esc(app.portfolio)}" target="_blank" rel="noopener noreferrer" class="text-blue-700 font-bold hover:underline">${esc(app.portfolio)}</a></div>` : ""}
+        </div>
+        <div class="text-xs">
+          <div class="font-bold text-slate-700 mb-1">Candidate Pitch / Cover Note</div>
+          <div class="p-3 rounded-xl bg-white border border-slate-200 text-slate-700 leading-relaxed">${esc(app.message || "No message provided.")}</div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Hiring Status</label>
+          <select name="status" class="input-admin">
+            ${["New", "Reviewing", "Shortlisted", "Interview", "Hired", "Rejected"].map((s) => `<option value="${s}" ${(app.status || "New") === s ? "selected" : ""}>${s}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold mb-1">Internal Interview / HR Notes</label>
+          <textarea name="notes" rows="3" class="input-admin" placeholder="Add interview date, task score, feedback...">${esc(app.notes || "")}</textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" class="btn-secondary" id="m-cancel">Cancel</button>
+          <button type="submit" class="btn-primary">Save Notes &amp; Status</button>
+        </div>
+      </form>
+    `, (body) => {
+      body.querySelector("#m-cancel").onclick = closeModal;
+      body.querySelector("#career-edit-form").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const updated = { ...app, status: String(fd.get("status")), notes: String(fd.get("notes") || "").trim(), updatedAt: nowIso() };
+        const res = await upsertCloudItem("careers", updated);
+        if (!res.ok) return toast(res.message || "Could not update application.", "err");
+        Object.assign(app, updated);
+        writeJson(KEYS.careers, state.careers, true);
+        logAudit("CAREERS", "UPDATE", `Updated notes/status for "${app.name}" (${updated.status})`);
+        closeModal();
+        renderCurrentSection();
+        toast("Application updated & synced.");
+      };
+    });
+  }
+
+  async function convertApplicantToMember(appId) {
+    const app = state.careers.find((x) => x.id === appId);
+    if (!app) return;
+    if (!confirm(`Mark "${app.name}" as Hired and add to Team Members?`)) return;
+    const roleStr = String(app.role || "");
+    const desk = /ui|ux|design/i.test(roleStr) ? "UI/UX Design"
+      : /back|node|mongo|api/i.test(roleStr) ? "Backend / API"
+      : /qa|test/i.test(roleStr) ? "QA & Testing"
+      : /business|sales|bd/i.test(roleStr) ? "Sales & Client"
+      : /front|react|next/i.test(roleStr) ? "Frontend" : "Operations";
+
+    const updatedApp = { ...app, status: "Hired", updatedAt: nowIso() };
+    const member = {
+      id: uid("MB"),
+      name: app.name,
+      role: app.role,
+      desk,
+      status: /intern/i.test(app.experience) ? "Intern" : "Remote",
+      phone: app.phone,
+      email: app.email,
+      joinDate: dateOnly(),
+      stipend: 0,
+      skills: app.skills || "",
+      notes: `Hired from Careers Portal (${app.id}). ${app.notes || ""}`.trim(),
+      resumeMeta: app.resumeMeta ? { ...app.resumeMeta } : null,
+      createdAt: nowIso(),
+      updatedAt: nowIso()
+    };
+    const mRes = await upsertCloudItem("members", member);
+    if (!mRes.ok) return toast(mRes.message || "Could not add team member.", "err");
+    await upsertCloudItem("careers", updatedApp);
+    Object.assign(app, updatedApp);
+    state.members.unshift(member);
+    writeJson(KEYS.careers, state.careers, true);
+    writeJson(KEYS.members, state.members, true);
+    logAudit("CAREERS", "HIRE", `Hired "${app.name}" as ${app.role} and added to Team Members`);
+    switchSection("members");
+    toast(`🎉 ${app.name} added to Team Members with resume!`);
   }
 
   // =========================================================
@@ -2628,7 +2875,7 @@
 
     $("storage-status-box").innerHTML = `
       <div class="font-extrabold text-slate-900 mb-1">Live Cloud Sync Status</div>
-      <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance: <strong>${state.finance.length}</strong> &bull; Projects: <strong>${state.projects.length}</strong> &bull; Plans: <strong>${state.planning.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Admins: <strong>${state.admins.length}</strong></div>
+      <div>Leads: <strong>${state.leads.length}</strong> &bull; Clients: <strong>${state.clients.length}</strong> &bull; Finance: <strong>${state.finance.length}</strong> &bull; Projects: <strong>${state.projects.length}</strong> &bull; Plans: <strong>${state.planning.length}</strong> &bull; Members: <strong>${state.members.length}</strong> &bull; Applicants: <strong>${state.careers.length}</strong> &bull; Admins: <strong>${state.admins.length}</strong></div>
       <div class="mt-2 p-2.5 rounded-lg text-[11px] font-semibold ${isCloudLive() ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-900 border border-amber-200"}">
         ${isCloudLive()
           ? `✓ ${state.leadsStorage === "mongodb" ? "MongoDB Atlas" : "Cloud KV"} Connected! All laptops, mobiles & admins share the exact same live data.`
@@ -2647,6 +2894,7 @@
       projects: state.projects,
       planning: state.planning,
       members: state.members,
+      careers: state.careers,
       audit: state.audit,
       settings: state.settings
     };
@@ -2673,6 +2921,7 @@
         if (Array.isArray(d.projects)) { state.projects = d.projects; writeJson(KEYS.projects, d.projects); }
         if (Array.isArray(d.planning)) { state.planning = d.planning; writeJson(KEYS.planning, d.planning); }
         if (Array.isArray(d.members)) { state.members = d.members; writeJson(KEYS.members, d.members); }
+        if (Array.isArray(d.careers)) { state.careers = d.careers; writeJson(KEYS.careers, d.careers); }
         if (d.settings) { state.settings = { ...DEFAULT_SETTINGS, ...d.settings }; writeJson(KEYS.settings, state.settings); }
         logAudit("SETTINGS", "RESTORE", `Restored JSON backup from ${file.name}`);
         renderCurrentSection();
@@ -2980,6 +3229,26 @@
     finalizePdf(doc, `aetherovate-team-members-${dateOnly()}.pdf`);
   }
 
+  function exportCareersPdf() {
+    const { doc, startY } = createPdfDoc("Careers & Job Applications", [
+      ["Total Applicants", state.careers.length],
+      ["New", state.careers.filter((c) => (c.status || "New") === "New").length],
+      ["Shortlisted / Interview", state.careers.filter((c) => ["Shortlisted", "Interview"].includes(c.status)).length],
+      ["Hired", state.careers.filter((c) => c.status === "Hired").length]
+    ]);
+    doc.autoTable({
+      startY,
+      head: [["Name", "Role", "Exp", "City", "Phone", "Status", "Resume", "Applied (IST)"]],
+      body: state.careers.map((c) => [
+        c.name, c.role, c.experience || "-", c.city || "-", c.phone, c.status || "New",
+        c.resumeMeta ? c.resumeMeta.name : "None", formatISTDay(c.createdAt)
+      ]),
+      styles: { fontSize: 7, cellPadding: 2.2 },
+      headStyles: { fillColor: [5, 150, 105] }
+    });
+    finalizePdf(doc, `aetherovate-applicants-${dateOnly()}.pdf`);
+  }
+
   function exportAuditPdf() {
     const { doc, startY } = createPdfDoc("Security & Activity Audit Log", [
       ["Total Logs", state.audit.length]
@@ -3005,6 +3274,7 @@
       projects: exportProjectsPdf,
       planning: exportPlanningPdf,
       members: exportMembersPdf,
+      careers: exportCareersPdf,
       audit: exportAuditPdf
     };
     (map[state.activeSection] || exportDashboardPdf)();
@@ -3098,6 +3368,10 @@
     $("pdf-members-btn").onclick = exportMembersPdf;
     $("member-search").oninput = renderMembers;
     $("member-filter-desk").onchange = renderMembers;
+
+    if ($("pdf-careers-btn")) $("pdf-careers-btn").onclick = exportCareersPdf;
+    if ($("career-search")) $("career-search").oninput = renderCareers;
+    if ($("career-filter-status")) $("career-filter-status").onchange = renderCareers;
 
     $("add-admin-btn").onclick = openAddAdminModal;
 

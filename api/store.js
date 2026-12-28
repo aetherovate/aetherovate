@@ -36,13 +36,14 @@ module.exports = async function handler(req, res) {
   if (req.method === "GET") {
     const storage = getStorageMode();
 
-    const [leads, clients, finance, projects, planning, members, admins, audit, settings] = await Promise.all([
+    const [leads, clients, finance, projects, planning, members, careers, admins, audit, settings] = await Promise.all([
       getCollection("leads", []),
       getCollection("clients", []),
       getCollection("finance", []),
       getCollection("projects", []),
       getCollection("planning", []),
       getCollection("members", []),
+      getCollection("careers", []),
       getCollection("admins", []),
       getCollection("audit", []),
       getCollection("settings", {})
@@ -61,6 +62,7 @@ module.exports = async function handler(req, res) {
         projects: Array.isArray(projects.data) ? projects.data : [],
         planning: Array.isArray(planning.data) ? planning.data : [],
         members: Array.isArray(members.data) ? members.data : [],
+        careers: Array.isArray(careers.data) ? careers.data : [],
         admins: safeAdmins,
         audit: Array.isArray(audit.data) ? audit.data : [],
         settings: settings.data && typeof settings.data === "object" ? settings.data : {}
@@ -130,7 +132,7 @@ module.exports = async function handler(req, res) {
 
     if (action === "upsert_item") {
       const col = String(body.collection || "");
-      if (!["leads", "clients", "finance", "projects", "planning", "members"].includes(col)) {
+      if (!["leads", "clients", "finance", "projects", "planning", "members", "careers"].includes(col)) {
         return sendJson(res, 400, { ok: false, message: "Invalid collection." });
       }
       if (!body.item || !body.item.id) {
@@ -143,7 +145,7 @@ module.exports = async function handler(req, res) {
     if (action === "delete_item") {
       const col = String(body.collection || "");
       const id = String(body.id || "");
-      if (!["leads", "clients", "finance", "projects", "planning", "members"].includes(col) || !id) {
+      if (!["leads", "clients", "finance", "projects", "planning", "members", "careers"].includes(col) || !id) {
         return sendJson(res, 400, { ok: false, message: "Valid collection and id required." });
       }
       if (!session.isOwner && !session.canDelete) {
@@ -277,7 +279,7 @@ module.exports = async function handler(req, res) {
     if (action === "bulk_migrate") {
       const payload = body.data || {};
       const results = [];
-      for (const col of ["leads", "clients", "finance", "projects", "planning", "members", "audit", "settings"]) {
+      for (const col of ["leads", "clients", "finance", "projects", "planning", "members", "careers", "audit", "settings"]) {
         if (payload[col] != null) {
           results.push(setCollection(col, payload[col]));
         }
