@@ -57,7 +57,7 @@ export default function Footer() {
                   <Twitter className="w-4 h-4" />
                 </a>
                 <a
-                  href="https://instagram.com"
+                  href="https://www.instagram.com/aetherovate"
                   target="_blank"
                   rel="noreferrer"
                   className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-pink-50 hover:text-pink-600 hover:border-pink-200 flex items-center justify-center text-slate-600 transition-all shadow-xs"
@@ -75,7 +75,7 @@ export default function Footer() {
                   <MessageCircle className="w-4 h-4" />
                 </a>
                 <a
-                  href="https://youtube.com"
+                  href="https://www.youtube.com/@AETHEROVATE"
                   target="_blank"
                   rel="noreferrer"
                   className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-red-50 hover:text-red-600 hover:border-red-200 flex items-center justify-center text-slate-600 transition-all shadow-xs"
